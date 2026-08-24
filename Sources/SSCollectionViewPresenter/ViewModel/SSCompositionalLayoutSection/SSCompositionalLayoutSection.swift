@@ -128,7 +128,7 @@ public struct SSCompositionalLayoutSection {
     ///
     /// | Value | Behavior |
     /// |-------|----------|
-    /// | `.automatic` | System decides (default). |
+    /// | `.automatic` | Follows the section's content insets (default). |
     /// | `.none` | No insets applied. |
     /// | `.safeArea` | Insets follow safe area. |
     /// | `.layoutMargins` | Insets follow layout margins. |

@@ -302,7 +302,7 @@ extension SSCollectionViewPresenter {
             if #available(iOS 16.0, *) {
                 switch config.contentInsetsReference {
                 case .automatic:
-                    section.supplementaryContentInsetsReference = .automatic
+                    break
                 case .none:
                     section.supplementaryContentInsetsReference = .none
                 case .safeArea:

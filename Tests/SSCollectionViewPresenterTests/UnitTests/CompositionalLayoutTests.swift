@@ -11,29 +11,6 @@ import UIKit
 
 @MainActor
 final class CompositionalLayoutTests: XCTestCase {
-    // MARK: - SSCompositionalLayoutSection Init
-
-    func test_compositional_layout_section_with_all_parameters() {
-        let section = SSCompositionalLayoutSection(
-            direction: .horizontal,
-            itemSize: .uniform(columns: 3, width: 120, height: 200),
-            scrolling: .paging,
-            isUniformAcrossSiblings: true,
-            uniformEstimatedHeight: 180
-        )
-
-        XCTAssertEqual(section.direction, .horizontal)
-        guard case let .uniform(columns, width, height) = section.itemSize else {
-            return XCTFail("itemSize should be .uniform")
-        }
-        XCTAssertEqual(columns, 3)
-        XCTAssertEqual(width, 120)
-        XCTAssertEqual(height, 200)
-        XCTAssertEqual(section.scrolling, .paging)
-        XCTAssertTrue(section.isUniformAcrossSiblings)
-        XCTAssertEqual(section.uniformEstimatedHeight, 180)
-    }
-
     // MARK: - Vertical Single Column: Full-Width Stacked
 
     @available(iOS 13.0, *)
@@ -67,6 +44,10 @@ final class CompositionalLayoutTests: XCTestCase {
         // Vertically stacked: each cell below the previous
         XCTAssertGreaterThanOrEqual(attrs[1].frame.origin.y, attrs[0].frame.maxY - 1)
         XCTAssertGreaterThanOrEqual(attrs[2].frame.origin.y, attrs[1].frame.maxY - 1)
+
+        // Then - Content size: 3 * 100pt = 300pt
+        XCTAssertEqual(cv.contentSize.height, 300, accuracy: 1)
+        XCTAssertEqual(cv.contentSize.width, 375, accuracy: 1)
     }
 
     // MARK: - Horizontal Grid: Items Side-By-Side
@@ -112,6 +93,10 @@ final class CompositionalLayoutTests: XCTestCase {
 
         // Then - Items should not overlap
         XCTAssertFalse(attrs[0].frame.intersects(attrs[1].frame))
+
+        // Then - Content size: 4 items / 2 columns = 2 rows * 120pt = 240pt
+        XCTAssertEqual(cv.contentSize.height, 240, accuracy: 1)
+        XCTAssertEqual(cv.contentSize.width, 375, accuracy: 1)
     }
 
     @available(iOS 13.0, *)
@@ -153,6 +138,9 @@ final class CompositionalLayoutTests: XCTestCase {
         // Then - X ordering: left to right
         XCTAssertLessThan(attrs[0].frame.origin.x, attrs[1].frame.origin.x)
         XCTAssertLessThan(attrs[1].frame.origin.x, attrs[2].frame.origin.x)
+
+        // Then - Content size: 6 items / 3 columns = 2 rows * 100pt = 200pt
+        XCTAssertEqual(cv.contentSize.height, 200, accuracy: 1)
     }
 
     // MARK: - Multi-Section with Different Configs
@@ -272,82 +260,12 @@ final class CompositionalLayoutTests: XCTestCase {
         XCTAssertEqual(attrs[0].frame.width, 375.0 / 2.0, accuracy: 1)
     }
 
-    // MARK: - ContentSize Verification
-
-    @available(iOS 13.0, *)
-    func test_single_column_content_size() {
-        // Given — 3 items stacked vertically at 100pt each
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(
-                direction: .vertical,
-                itemSize: .uniform(columns: 1, height: 100)
-            )
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
-
-        _ = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        attachToWindow(cv)
-
-        // 3 * 100pt = 300pt
-        XCTAssertEqual(cv.contentSize.height, 300, accuracy: 1)
-        XCTAssertEqual(cv.contentSize.width, 375, accuracy: 1)
-    }
-
-    @available(iOS 13.0, *)
-    func test_horizontal_grid_content_size() {
-        // Given — 4 items in 2-column grid, height 100 -> 2 rows = 200pt
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(
-                direction: .horizontal,
-                itemSize: .uniform(columns: 2, height: 100)
-            )
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
-
-        _ = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        attachToWindow(cv)
-
-        XCTAssertEqual(cv.contentSize.height, 200, accuracy: 1)
-        XCTAssertEqual(cv.contentSize.width, 375, accuracy: 1)
-    }
-
-    @available(iOS 13.0, *)
-    func test_horizontal_grid_6_items_3_columns_content_size() {
-        // Given — 6 items / 3 columns = 2 rows * 100pt = 200pt
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(
-                direction: .horizontal,
-                itemSize: .uniform(columns: 3, height: 100)
-            )
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
-
-        _ = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(6), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        attachToWindow(cv)
-
-        XCTAssertEqual(cv.contentSize.height, 200, accuracy: 1)
-    }
-
     // MARK: - Orthogonal Scrolling: Items Laid Out Horizontally
 
     @available(iOS 13.0, *)
-    func test_orthogonal_paging_items_share_same_y() {
+    func test_orthogonal_paging_items_laid_out_in_single_horizontal_strip() {
         // Given — 5 full-width items in a paging orthogonal section
+        // each 375pt -> total 1875pt > 375pt viewport
         let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
             SSCompositionalLayoutSection(
                 direction: .horizontal,
@@ -366,88 +284,31 @@ final class CompositionalLayoutTests: XCTestCase {
         attachToWindow(cv)
 
         let attrs = sortedCellAttributes(cv)
-        guard attrs.count >= 2 else {
+        guard attrs.count >= 2, let last = attrs.last else {
             return XCTFail("At least 2 orthogonal items should be laid out, got \(attrs.count)")
         }
 
-        // All items should share the same Y (single horizontal strip)
+        // Then - Each item should be 375pt wide (fractionalWidth 1/1)
+        XCTAssertEqual(attrs[0].frame.width, 375, accuracy: 1)
+
+        // Then - All items should share the same Y (single horizontal strip)
         let baseY = attrs[0].frame.origin.y
         for attr in attrs {
             XCTAssertEqual(attr.frame.origin.y, baseY, accuracy: 1,
                            "Orthogonal item \(attr.indexPath.item) should be on the same Y")
         }
-    }
 
-    @available(iOS 13.0, *)
-    func test_orthogonal_paging_items_extend_beyond_viewport() {
-        // Given — 5 full-width items each 375pt -> total 1875pt > 375pt viewport
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(
-                direction: .horizontal,
-                itemSize: .uniform(columns: 1, height: 200),
-                scrolling: .paging
-            )
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
-
-        _ = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        attachToWindow(cv)
-
-        let attrs = sortedCellAttributes(cv)
-        guard let last = attrs.last else {
-            return XCTFail("Should have items")
-        }
-
-        // Last item's right edge should exceed the 375pt viewport
-        XCTAssertGreaterThan(last.frame.maxX, 375,
-                             "Orthogonal content should extend beyond viewport width")
-
-        // Each item should be 375pt wide (fractionalWidth 1/1)
-        XCTAssertEqual(attrs[0].frame.width, 375, accuracy: 1)
-    }
-
-    @available(iOS 13.0, *)
-    func test_orthogonal_paging_items_arranged_sequentially() {
-        // Given — paging section, each item = 375pt wide
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(
-                direction: .horizontal,
-                itemSize: .uniform(columns: 1, height: 200),
-                scrolling: .paging
-            )
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
-
-        _ = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        attachToWindow(cv)
-
-        let attrs = sortedCellAttributes(cv)
-        guard attrs.count >= 2 else {
-            return XCTFail("Need at least 2 items")
-        }
-
-        // Each subsequent item should start where the previous one ends
+        // Then - Each subsequent item should start where the previous one ends
         for i in 1..<attrs.count {
-            XCTAssertGreaterThan(
-                attrs[i].frame.origin.x, attrs[i - 1].frame.origin.x,
-                "Item \(i) should be to the right of item \(i - 1)"
-            )
-            // Items should be adjacent (next item starts at or very near previous maxX)
             XCTAssertEqual(
                 attrs[i].frame.origin.x, attrs[i - 1].frame.maxX, accuracy: 1,
                 "Item \(i) should start where item \(i - 1) ends"
             )
         }
+
+        // Then - Last item's right edge should exceed the 375pt viewport
+        XCTAssertGreaterThan(last.frame.maxX, 375,
+                             "Orthogonal content should extend beyond viewport width")
     }
 
     // MARK: - Orthogonal Scrolling: .continuous Behavior
@@ -703,47 +564,12 @@ final class CompositionalLayoutTests: XCTestCase {
                              "Bottom list should be below the carousel")
         XCTAssertEqual(s2[0].frame.width, 375, accuracy: 1)
         XCTAssertEqual(s2[0].frame.height, 60, accuracy: 1)
-    }
 
-    @available(iOS 13.0, *)
-    func test_mixed_layout_overall_content_size() {
-        // Given — same 3-section mixed layout
+        // --- Overall content size ---
         // Section 0: 2 items * 80pt = 160pt
         // Section 1: carousel h=200pt (orthogonal section = 1 row)
         // Section 2: 2 items * 60pt = 120pt
-        // Total: 160 + 200 + 120 = 480pt
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(
-                direction: .vertical,
-                itemSize: .uniform(columns: 1, height: 80)
-            ),
-            SSCompositionalLayoutSection(
-                direction: .horizontal,
-                itemSize: .uniform(columns: 1, height: 200),
-                scrolling: .paging
-            ),
-            SSCompositionalLayoutSection(
-                direction: .vertical,
-                itemSize: .uniform(columns: 1, height: 60)
-            )
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
-
-        _ = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self)
-            }
-            builder.section {
-                builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self)
-            }
-            builder.section {
-                builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        attachToWindow(cv)
-
-        // Main scroll direction is vertical, so contentSize.height includes all sections
+        // Main scroll direction is vertical: 160 + 200 + 120 = 480pt
         XCTAssertEqual(cv.contentSize.height, 480, accuracy: 1)
     }
 
@@ -804,7 +630,7 @@ final class CompositionalLayoutTests: XCTestCase {
         }
     }
 
-    // MARK: - Dynamic Height (itemSize: .dynamic → cell's static size)
+    // MARK: - Dynamic Height
 
     /// When `itemSize` is `.dynamic`, the layout should use TestBannerCell's
     /// `static func size(with:constrainedTo:)` which returns 100pt.
@@ -834,6 +660,10 @@ final class CompositionalLayoutTests: XCTestCase {
                            "Cell height should come from TestBannerCell.size(with:constrainedTo:)")
             XCTAssertEqual(attr.frame.width, 375, accuracy: 1)
         }
+
+        // Then — content height = 3 × 100pt
+        XCTAssertEqual(cv.contentSize.height, 300, accuracy: 2,
+                       "Content height should be 3 × 100pt from cell's static size")
     }
 
     /// Explicit `.uniform` height should override the cell's static size.
@@ -945,25 +775,426 @@ final class CompositionalLayoutTests: XCTestCase {
         }
     }
 
-    /// Content size should reflect the dynamic heights.
-    @available(iOS 13.0, *)
-    func test_dynamic_height_content_size() {
-        // Given — 4 cells stacked, each 100pt from static size
-        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
-            SSCompositionalLayoutSection(direction: .vertical, itemSize: .dynamic)
-        ])
-        let cv = makeCollectionView(layoutKind: .compositional(config))
+    // MARK: - Header / Footer Boundary Supplementary Items
 
-        _ = cv.ss.buildViewModel { builder in
+    @available(iOS 13.0, *)
+    func test_section_header_and_footer_are_sized_from_their_views() throws {
+        // Given — header 50pt, 2 cells of 100pt, footer 30pt
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(direction: .vertical, itemSize: .uniform(columns: 1, height: 100))]
+        ) { builder in
             builder.section {
-                builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self)
+                builder.header(TestHeaderData(title: "Header"), viewType: TestHeaderView.self)
+                builder.footer(TestFooterData(text: "Footer"), viewType: TestFooterView.self)
+                builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self)
             }
+        }
+
+        // When
+        let header = try XCTUnwrap(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionHeader).first)
+        let footer = try XCTUnwrap(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionFooter).first)
+        let cells = sortedCellAttributes(cv)
+
+        // Then — header on top, footer at the bottom, both sized by size(constrainedTo:)
+        XCTAssertEqual(header.frame, CGRect(x: 0, y: 0, width: 375, height: 50))
+        XCTAssertEqual(try XCTUnwrap(cells.first).frame.minY, 50, accuracy: 1)
+        XCTAssertEqual(footer.frame, CGRect(x: 0, y: 250, width: 375, height: 30))
+        XCTAssertEqual(cv.contentSize.height, 280, accuracy: 1)
+
+        let headerView = cv.supplementaryView(
+            forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: 0)
+        ) as? TestHeaderView
+        XCTAssertEqual(headerView?.titleLabel.text, "Header")
+    }
+
+    @available(iOS 13.0, *)
+    func test_section_without_header_or_footer_has_no_boundary_items() {
+        // Given
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(direction: .vertical, itemSize: .uniform(columns: 1, height: 100))]
+        ) { builder in
+            builder.section { builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self) }
+        }
+
+        // Then
+        XCTAssertTrue(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionHeader).isEmpty)
+        XCTAssertTrue(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionFooter).isEmpty)
+    }
+
+    @available(iOS 13.0, *)
+    func test_header_without_size_spans_full_width() throws {
+        // Given — a header whose size(constrainedTo:) returns nil
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(direction: .vertical, itemSize: .uniform(columns: 1, height: 100))]
+        ) { builder in
+            builder.section {
+                builder.header(TestHeaderData(title: "Unsized"), viewType: UnsizedHeaderView.self)
+                builder.cells(makeSampleBanners(1), cellType: TestBannerCell.self)
+            }
+        }
+
+        // When
+        let header = try XCTUnwrap(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionHeader).first)
+
+        // Then — falls back to a full-width (fractionalWidth 1.0), estimated-height header
+        XCTAssertEqual(header.frame.minX, 0, accuracy: 1)
+        XCTAssertEqual(header.frame.width, 375, accuracy: 1)
+    }
+
+    // MARK: - Spacing & Insets
+
+    @available(iOS 13.0, *)
+    func test_section_item_spacing_line_spacing_and_insets_are_applied() throws {
+        // Given — 2 columns, itemSpacing 10, lineSpacing 20, insets (5, 15, 25, 35)
+        // content width = 375 - 15 - 35 = 325
+        // item width = (325 - 10) / 2 = 157.5
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(
+                direction: .horizontal,
+                itemSize: .uniform(columns: 2, height: 100),
+                itemSpacing: 10,
+                lineSpacing: 20,
+                sectionInset: UIEdgeInsets(top: 5, left: 15, bottom: 25, right: 35)
+            )]
+        ) { builder in
+            builder.section { builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self) }
+        }
+
+        // When
+        let attrs = sortedCellAttributes(cv)
+
+        // Then
+        XCTAssertEqual(attrs.count, 4)
+        XCTAssertEqual(attrs[0].frame.minX, 15, accuracy: 1, "Leading inset")
+        XCTAssertEqual(attrs[0].frame.minY, 5, accuracy: 1, "Top inset")
+        XCTAssertEqual(attrs[0].frame.width, 157.5, accuracy: 1)
+        XCTAssertEqual(attrs[1].frame.minX, attrs[0].frame.maxX + 10, accuracy: 1, "Inter-item spacing")
+        XCTAssertEqual(attrs[1].frame.maxX, 375 - 35, accuracy: 1, "Trailing inset")
+        XCTAssertEqual(attrs[2].frame.minY, attrs[0].frame.maxY + 20, accuracy: 1, "Inter-group spacing")
+        XCTAssertEqual(cv.contentSize.height, 5 + 100 + 20 + 100 + 25, accuracy: 1, "Bottom inset")
+    }
+
+    @available(iOS 13.0, *)
+    func test_dynamic_section_falls_back_to_section_info_spacing_and_insets() throws {
+        // Given — no spacing/insets on the layout section; SectionInfo provides them
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(direction: .vertical, itemSize: .dynamic)]
+        ) { builder in
+            builder.section {
+                builder.sectionInset(UIEdgeInsets(top: 7, left: 0, bottom: 11, right: 0))
+                builder.minimumInteritemSpacing(9)
+                builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self)
+            }
+        }
+
+        // When
+        let attrs = sortedCellAttributes(cv)
+
+        // Then — the vertical dynamic group spaces its items by minimumInteritemSpacing
+        XCTAssertEqual(attrs.count, 3)
+        XCTAssertEqual(attrs[0].frame.minY, 7, accuracy: 1, "Top inset from SectionInfo")
+        XCTAssertEqual(attrs[1].frame.minY, attrs[0].frame.maxY + 9, accuracy: 1)
+        XCTAssertEqual(attrs[2].frame.minY, attrs[1].frame.maxY + 9, accuracy: 1)
+        XCTAssertEqual(cv.contentSize.height, 7 + 300 + 18 + 11, accuracy: 1, "Bottom inset from SectionInfo")
+    }
+
+    @available(iOS 13.0, *)
+    func test_layout_section_values_take_precedence_over_section_info() throws {
+        // Given — both define spacing/insets; the layout section wins
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(
+                direction: .vertical,
+                itemSize: .dynamic,
+                itemSpacing: 4,
+                sectionInset: UIEdgeInsets(top: 3, left: 0, bottom: 0, right: 0)
+            )]
+        ) { builder in
+            builder.section {
+                builder.sectionInset(UIEdgeInsets(top: 40, left: 0, bottom: 0, right: 0))
+                builder.minimumInteritemSpacing(30)
+                builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self)
+            }
+        }
+
+        // When
+        let attrs = sortedCellAttributes(cv)
+
+        // Then
+        XCTAssertEqual(attrs.count, 2)
+        XCTAssertEqual(attrs[0].frame.minY, 3, accuracy: 1)
+        XCTAssertEqual(attrs[1].frame.minY, attrs[0].frame.maxY + 4, accuracy: 1)
+    }
+
+    // MARK: - Supplementary Content Insets Reference (iOS 16+)
+
+    @available(iOS 16.0, *)
+    func test_content_insets_reference_controls_header_insets() throws {
+        // Given — a full-width (fractional) header in a section with leading inset 20
+        func headerFrame(
+            _ reference: SSCompositionalLayoutSection.ContentInsetsReference
+        ) throws -> (frame: CGRect, cv: UICollectionView) {
+            let cv = makeCompositionalCollectionView(
+                sections: [SSCompositionalLayoutSection(
+                    direction: .vertical,
+                    itemSize: .uniform(columns: 1, height: 100),
+                    sectionInset: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 0),
+                    contentInsetsReference: reference
+                )]
+            ) { builder in
+                builder.section {
+                    builder.header(TestHeaderData(title: "Header"), viewType: UnsizedHeaderView.self)
+                    builder.cells(makeSampleBanners(1), cellType: TestBannerCell.self)
+                }
+            }
+            let header = try XCTUnwrap(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionHeader).first)
+            return (header.frame, cv)
+        }
+
+        // When
+        let none = try headerFrame(.none)
+        let layoutMargins = try headerFrame(.layoutMargins)
+        let safeArea = try headerFrame(.safeArea)
+
+        // Then — .none spans the container; .layoutMargins / .safeArea inset the header by them
+        XCTAssertEqual(none.frame.minX, 0, accuracy: 1)
+        XCTAssertEqual(none.frame.width, 375, accuracy: 1)
+
+        let margins = layoutMargins.cv.layoutMargins
+        XCTAssertGreaterThan(margins.left, 0, "Precondition: the collection view has horizontal layout margins")
+        XCTAssertEqual(layoutMargins.frame.minX, margins.left, accuracy: 1)
+        XCTAssertEqual(layoutMargins.frame.width, 375 - margins.left - margins.right, accuracy: 1)
+
+        XCTAssertEqual(safeArea.frame.minX, safeArea.cv.safeAreaInsets.left, accuracy: 1)
+    }
+
+    @available(iOS 16.0, *)
+    func test_automatic_content_insets_reference_keeps_header_inside_section_insets() throws {
+        // Given — the default reference (.automatic) and a leading inset of 20
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(
+                direction: .vertical,
+                itemSize: .uniform(columns: 1, height: 100),
+                sectionInset: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 0)
+            )]
+        ) { builder in
+            builder.section {
+                builder.header(TestHeaderData(title: "Header"), viewType: UnsizedHeaderView.self)
+                builder.cells(makeSampleBanners(1), cellType: TestBannerCell.self)
+            }
+        }
+
+        // When
+        let header = try XCTUnwrap(supplementaryAttributes(cv, kind: UICollectionView.elementKindSectionHeader).first)
+
+        // Then — like UIKit's default (and iOS 13–15), the header follows
+        // the section insets, lined up with the cells
+        XCTAssertEqual(header.frame.minX, 20, accuracy: 1)
+        XCTAssertEqual(header.frame.width, 355, accuracy: 1)
+    }
+
+    // MARK: - Orthogonal Scrolling Properties (iOS 17+)
+
+    @available(iOS 17.0, *)
+    func test_orthogonal_scrolling_properties_are_applied_to_section_scroll_view() throws {
+        // Given
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(
+                direction: .horizontal,
+                itemSize: .uniform(columns: 1, height: 200),
+                scrolling: .continuous,
+                orthogonalScrollingProperties: .init(decelerationRateValue: 0.99, bounce: .never)
+            )]
+        ) { builder in
+            builder.section { builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self) }
+        }
+
+        // When
+        let scroller = try XCTUnwrap(orthogonalScrollViews(in: cv).first, "Orthogonal section should host a scroll view")
+
+        // Then
+        XCTAssertEqual(scroller.decelerationRate.rawValue, 0.99, accuracy: 0.0001)
+        XCTAssertFalse(scroller.bounces, ".never should disable bouncing")
+    }
+
+    @available(iOS 17.0, *)
+    func test_orthogonal_scrolling_properties_default_when_nil() throws {
+        // Given
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(
+                direction: .horizontal,
+                itemSize: .uniform(columns: 1, height: 200),
+                scrolling: .continuous
+            )]
+        ) { builder in
+            builder.section { builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self) }
+        }
+
+        // When
+        let scroller = try XCTUnwrap(orthogonalScrollViews(in: cv).first)
+
+        // Then — UIKit defaults
+        XCTAssertEqual(scroller.decelerationRate.rawValue, UIScrollView.DecelerationRate.normal.rawValue, accuracy: 0.0001)
+        XCTAssertTrue(scroller.bounces)
+    }
+
+    // MARK: - Visible Items Invalidation Handler
+
+    @available(iOS 13.0, *)
+    func test_visible_items_invalidation_handler_is_installed_on_its_section_only() {
+        // Given
+        let recorder = InvalidationRecorder()
+        let cv = makeCollectionView(layoutKind: .compositional(twoOrthogonalSectionsConfig()))
+        cv.ss.onVisibleItemsInvalidation(section: 1) { items, _, _ in
+            recorder.record("section1", items)
+        }
+
+        // When
+        layOutTwoOrthogonalSections(cv)
+
+        // Then
+        XCTAssertFalse(recorder.calls.isEmpty, "Handler should run during layout")
+        XCTAssertEqual(recorder.sections(for: "section1"), [1], "Handler should only receive items of section 1")
+    }
+
+    @available(iOS 13.0, *)
+    func test_global_visible_items_invalidation_handler_applies_to_sections_without_own_handler() {
+        // Given
+        let recorder = InvalidationRecorder()
+        let cv = makeCollectionView(layoutKind: .compositional(twoOrthogonalSectionsConfig()))
+        cv.ss.onVisibleItemsInvalidation { items, _, _ in
+            recorder.record("global", items)
+        }
+        cv.ss.onVisibleItemsInvalidation(section: 0) { items, _, _ in
+            recorder.record("section0", items)
+        }
+
+        // When
+        layOutTwoOrthogonalSections(cv)
+
+        // Then — the per-section handler overrides the global one for section 0
+        XCTAssertEqual(recorder.sections(for: "section0"), [0])
+        XCTAssertEqual(recorder.sections(for: "global"), [1])
+    }
+
+    @available(iOS 13.0, *)
+    func test_visible_items_invalidation_handler_runs_when_orthogonal_section_scrolls() throws {
+        // Given
+        let recorder = InvalidationRecorder()
+        let cv = makeCollectionView(layoutKind: .compositional(twoOrthogonalSectionsConfig()))
+        cv.ss.onVisibleItemsInvalidation(section: 0) { items, offset, _ in
+            recorder.record("section0", items, offset: offset)
+        }
+        layOutTwoOrthogonalSections(cv)
+        let scroller = try XCTUnwrap(orthogonalScrollViews(in: cv).min { $0.frame.minY < $1.frame.minY })
+        recorder.reset()
+
+        // When
+        scroller.contentOffset = CGPoint(x: 120, y: 0)
+        cv.layoutIfNeeded()
+
+        // Then
+        XCTAssertFalse(recorder.calls.isEmpty, "Scrolling the orthogonal section should invalidate its visible items")
+        XCTAssertEqual(try XCTUnwrap(recorder.offsets.last).x, 120, accuracy: 1)
+    }
+
+    @available(iOS 13.0, *)
+    func test_passing_nil_removes_visible_items_invalidation_handlers() {
+        // Given
+        let recorder = InvalidationRecorder()
+        let cv = makeCollectionView(layoutKind: .compositional(twoOrthogonalSectionsConfig()))
+        cv.ss.onVisibleItemsInvalidation(section: 0) { items, _, _ in
+            recorder.record("section0", items)
+        }
+        cv.ss.onVisibleItemsInvalidation { items, _, _ in
+            recorder.record("global", items)
+        }
+
+        // When
+        cv.ss.onVisibleItemsInvalidation(section: 0, nil)
+        cv.ss.onVisibleItemsInvalidation(nil)
+        layOutTwoOrthogonalSections(cv)
+
+        // Then
+        XCTAssertTrue(recorder.calls.isEmpty, "Removed handlers should not be installed on any section")
+    }
+
+    // MARK: - Helpers
+
+    @available(iOS 13.0, *)
+    private func makeCompositionalCollectionView(
+        sections: [SSCompositionalLayoutSection],
+        build: (SSCollectionViewModel.Builder) -> Void
+    ) -> UICollectionView {
+        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: sections)
+        let cv = makeCollectionView(layoutKind: .compositional(config))
+        _ = cv.ss.buildViewModel(build)
+        cv.reloadData()
+        attachToWindow(cv)
+        return cv
+    }
+
+    @available(iOS 13.0, *)
+    private func twoOrthogonalSectionsConfig() -> SSCollectionViewPresenter.CompositionalLayoutConfig {
+        let section = SSCompositionalLayoutSection(
+            direction: .horizontal,
+            itemSize: .uniform(columns: 2, height: 150),
+            scrolling: .continuous
+        )
+        return SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [section, section])
+    }
+
+    private func layOutTwoOrthogonalSections(_ cv: UICollectionView) {
+        _ = cv.ss.buildViewModel { builder in
+            builder.section { builder.cells(makeSampleBanners(6), cellType: TestBannerCell.self) }
+            builder.section { builder.cells(makeSampleBanners(6), cellType: TestBannerCell.self) }
         }
         cv.reloadData()
         attachToWindow(cv)
+    }
 
-        // Then — content height = 4 × 100pt
-        XCTAssertEqual(cv.contentSize.height, 400, accuracy: 2,
-                       "Content height should be 4 × 100pt from cell's static size")
+    private func supplementaryAttributes(_ cv: UICollectionView, kind: String) -> [UICollectionViewLayoutAttributes] {
+        (cv.collectionViewLayout.layoutAttributesForElements(
+            in: CGRect(x: -5000, y: -5000, width: 50000, height: 50000)
+        ) ?? []).filter {
+            $0.representedElementCategory == .supplementaryView && $0.representedElementKind == kind
+        }
+    }
+
+    /// Scroll views UIKit embeds in the collection view for orthogonally scrolling sections.
+    private func orthogonalScrollViews(in cv: UICollectionView) -> [UIScrollView] {
+        cv.subviews.compactMap { $0 as? UIScrollView }
+    }
+}
+
+// MARK: - Test Doubles
+
+/// Records every `visibleItemsInvalidationHandler` invocation.
+@MainActor
+private final class InvalidationRecorder {
+    private(set) var calls: [(tag: String, sections: Set<Int>)] = []
+    private(set) var offsets: [CGPoint] = []
+
+    func record(_ tag: String, _ items: [NSCollectionLayoutVisibleItem], offset: CGPoint? = nil) {
+        calls.append((tag, Set(items.map(\.indexPath.section))))
+        if let offset { offsets.append(offset) }
+    }
+
+    func sections(for tag: String) -> Set<Int> {
+        calls.filter { $0.tag == tag }.reduce(into: Set<Int>()) { $0.formUnion($1.sections) }
+    }
+
+    func reset() {
+        calls.removeAll()
+        offsets.removeAll()
+    }
+}
+
+/// A header that provides no size, so the layout falls back to a
+/// full-width, estimated-height boundary item.
+private final class UnsizedHeaderView: UICollectionReusableView, SSCollectionReusableViewProtocol {
+    static func size(with input: TestHeaderData?, constrainedTo parentSize: CGSize?) -> CGSize? { nil }
+
+    var configurer: (UnsizedHeaderView, TestHeaderData) -> Void {
+        { _, _ in }
     }
 }
