@@ -225,7 +225,7 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
                 return UIEdgeInsets(top: 0,
                                     left: sectionInset.left,
                                     bottom: 0,
-                                    right: sectionInset.bottom)
+                                    right: sectionInset.right)
             } else {
                 return UIEdgeInsets(top: sectionInset.top,
                                     left: 0,
