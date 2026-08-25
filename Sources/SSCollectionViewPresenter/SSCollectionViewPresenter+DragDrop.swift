@@ -11,8 +11,7 @@ import UIKit
 
 extension SSCollectionViewPresenter: UICollectionViewDragDelegate {
     public func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
-        guard let items = viewModel?[safe: indexPath.section]?.items,
-              let cellInfo = items[safe: indexPath.item % items.count]
+        guard let cellInfo = resolveCellInfo(at: indexPath)?.cellInfo
         else { return [] }
 
         if let canDrag = canDragItemBlock, !canDrag(cellInfo) {

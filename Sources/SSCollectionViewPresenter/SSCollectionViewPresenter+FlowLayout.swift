@@ -15,13 +15,14 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
     public func collectionView(_ collectionView: UICollectionView,
                                willDisplay cell: UICollectionViewCell,
                                forItemAt indexPath: IndexPath) {
-        guard let items = viewModel?[safe: indexPath.section]?.items,
-              let item = items[safe: indexPath.item % items.count] else { return }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let itemCount = viewModel?[safe: indexPath.section]?.items.count
+        else { return }
 
         if isInfinitePage {
             let lowerBoundIndex = duplicatedItemCount / 2
             let upperBoundIndex = duplicatedItemCount / 2 + 1
-            if indexPath.item >= items.count && indexPath.item * lowerBoundIndex < items.count * upperBoundIndex {
+            if indexPath.item >= itemCount && indexPath.item * lowerBoundIndex < itemCount * upperBoundIndex {
                 item.willDisplay(to: cell)
             }
         } else {
@@ -32,13 +33,14 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
     public func collectionView(_ collectionView: UICollectionView,
                                didEndDisplaying cell: UICollectionViewCell,
                                forItemAt indexPath: IndexPath) {
-        guard let items = viewModel?[safe: indexPath.section]?.items,
-              let item = items[safe: indexPath.item % items.count] else { return }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let itemCount = viewModel?[safe: indexPath.section]?.items.count
+        else { return }
 
         if isInfinitePage {
             let lowerBoundIndex = duplicatedItemCount / 2
             let upperBoundIndex = duplicatedItemCount / 2 + 1
-            if indexPath.item >= items.count && indexPath.item * lowerBoundIndex < items.count * upperBoundIndex {
+            if indexPath.item >= itemCount && indexPath.item * lowerBoundIndex < itemCount * upperBoundIndex {
                 item.didEndDisplaying(to: cell)
             }
         } else {
@@ -88,77 +90,56 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
 
     public func collectionView(_ collectionView: UICollectionView,
                                shouldHighlightItemAt indexPath: IndexPath) -> Bool {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return true }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return true }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return true }
 
         return item.shouldHighlight(to: cell)
     }
 
     public func collectionView(_ collectionView: UICollectionView,
                                didHighlightItemAt indexPath: IndexPath) {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return }
 
         item.didHighlight(to: cell)
     }
 
     public func collectionView(_ collectionView: UICollectionView,
                                didUnhighlightItemAt indexPath: IndexPath) {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return }
 
         item.didUnhighlight(to: cell)
     }
 
     public func collectionView(_ collectionView: UICollectionView,
                                shouldSelectItemAt indexPath: IndexPath) -> Bool {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return true }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return true }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return true }
 
         return item.shouldSelect(to: cell)
     }
 
     public func collectionView(_ collectionView: UICollectionView,
                                shouldDeselectItemAt indexPath: IndexPath) -> Bool {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return true }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return true }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return true }
 
         return item.shouldDeselect(to: cell)
     }
 
     public func collectionView(_ collectionView: UICollectionView,
                                didSelectItemAt indexPath: IndexPath) {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return }
 
         item.didSelect(to: cell)
     }
 
     public func collectionView(_ collectionView: UICollectionView,
                                didDeselectItemAt indexPath: IndexPath) {
-        guard let items = viewModel?[safe: indexPath.section]?.items else { return }
-        let adjustedIndexPath = IndexPath(item: indexPath.item % items.count, section: indexPath.section)
-
-        guard let cell = collectionView.cellForItem(at: adjustedIndexPath),
-              let item = items[safe: indexPath.item % items.count] else { return }
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo,
+              let cell = collectionView.cellForItem(at: indexPath) else { return }
 
         item.didDeselect(to: cell)
     }
@@ -167,22 +148,16 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
     public func collectionView(_ collectionView: UICollectionView,
                                canPerformPrimaryActionForItemAt indexPath: IndexPath) -> Bool {
         guard let block = performPrimaryActionBlock,
-              let items = viewModel?[safe: indexPath.section]?.items else { return false }
-        let adjustedIndex = indexPath.item % items.count
-        guard let item = items[safe: adjustedIndex] else { return false }
-        let adjustedIndexPath = IndexPath(item: adjustedIndex, section: indexPath.section)
-        return block(adjustedIndexPath, item) != nil
+              let resolved = resolveCellInfo(at: indexPath) else { return false }
+        return block(resolved.modelIndexPath, resolved.cellInfo) != nil
     }
 
     @available(iOS 16.0, *)
     public func collectionView(_ collectionView: UICollectionView,
                                performPrimaryActionForItemAt indexPath: IndexPath) {
         guard let block = performPrimaryActionBlock,
-              let items = viewModel?[safe: indexPath.section]?.items else { return }
-        let adjustedIndex = indexPath.item % items.count
-        guard let item = items[safe: adjustedIndex] else { return }
-        let adjustedIndexPath = IndexPath(item: adjustedIndex, section: indexPath.section)
-        block(adjustedIndexPath, item)?()
+              let resolved = resolveCellInfo(at: indexPath) else { return }
+        block(resolved.modelIndexPath, resolved.cellInfo)?()
     }
 
     // MARK: - UICollectionViewDelegateFlowLayout
@@ -193,7 +168,7 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
         guard let sectionInfo = viewModel?[safe: indexPath.section]
         else { return defaultItemSize(layout: collectionViewLayout) }
 
-        guard let item = sectionInfo.items[safe: indexPath.item % sectionInfo.items.count]
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo
         else { return defaultItemSize(layout: collectionViewLayout) }
 
         if sectionInfo.gridColumnCount != nil {

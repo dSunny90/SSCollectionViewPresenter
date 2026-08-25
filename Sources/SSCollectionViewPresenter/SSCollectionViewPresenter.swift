@@ -581,6 +581,32 @@ public final class SSCollectionViewPresenter: NSObject {
         }
     }
 
+    // MARK: - Index Resolution
+
+    /// Resolves a collection view index path to its backing `CellInfo`.
+    ///
+    /// When infinite paging is active the collection view shows the section's
+    /// items several times, so the displayed item index is wrapped back into
+    /// the model's range. Otherwise the index is used as is.
+    ///
+    /// Use the returned `modelIndexPath` only for model lookups. To find the
+    /// on-screen cell, keep using the original (displayed) index path.
+    ///
+    /// - Parameter indexPath: The index path as reported by the collection view.
+    /// - Returns: The cell info and its index path in the view model, or `nil`
+    ///   if the section is missing, empty, or the index is out of range.
+    internal func resolveCellInfo(
+        at indexPath: IndexPath
+    ) -> (cellInfo: CellInfo, modelIndexPath: IndexPath)? {
+        guard let items = viewModel?[safe: indexPath.section]?.items,
+              !items.isEmpty else { return nil }
+
+        let modelIndex = isInfinitePage ? indexPath.item % items.count : indexPath.item
+        guard let cellInfo = items[safe: modelIndex] else { return nil }
+
+        return (cellInfo, IndexPath(item: modelIndex, section: indexPath.section))
+    }
+
     // MARK: - Pagination
 
     /// Determines whether the next page should be loaded based on scroll position.

@@ -64,8 +64,7 @@ extension SSCollectionViewPresenter: UICollectionViewDataSource {
         guard let viewModel = viewModel
         else { return collectionView.dequeueDefaultCell(for: indexPath) }
 
-        guard let items = viewModel[safe: indexPath.section]?.items,
-              let item = items[safe: indexPath.item % items.count]
+        guard let item = resolveCellInfo(at: indexPath)?.cellInfo
         else { return collectionView.dequeueDefaultCell(for: indexPath) }
 
         defer {
