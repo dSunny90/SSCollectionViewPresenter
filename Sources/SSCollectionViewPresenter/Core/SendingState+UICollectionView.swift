@@ -624,10 +624,26 @@ extension SendingState where Base: UICollectionView {
     /// The closure is called automatically when the user scrolls near the end
     /// and `viewModel.hasNext` is `true`.
     ///
+    /// It is also called once when the view model has no sections yet and
+    /// `hasNext` is `true`, to load the first page.
+    ///
+    /// The request counts as pending until the response is applied through
+    /// any view model API on `ss` (`setViewModel`, `extendViewModel`,
+    /// `appendItems`, ...). If the request fails, call
+    /// ``finishNextRequest()`` so it can be made again.
+    ///
     /// - Parameter block: A closure that receives the current view model.
     ///   Use this to fetch additional data from your API.
     public func onNextRequest(_ block: @escaping (SSCollectionViewModel) -> Void) {
         base.presenter?.nextRequestBlock = block
+    }
+
+    /// Ends the pending next-page request without applying new data.
+    ///
+    /// Call this when the request started by ``onNextRequest(_:)`` fails or
+    /// is cancelled. Until then no further next-page request is made.
+    public func finishNextRequest() {
+        base.presenter?.finishNextRequest()
     }
 
     /// Registers a handler for a cell's primary action (iOS 16+).

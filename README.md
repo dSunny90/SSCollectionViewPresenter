@@ -479,7 +479,11 @@ If your collection view should load more data when the user scrolls near the end
 collectionView.ss.onNextRequest { [weak self] viewModel in
     guard let self = self else { return }
     NetworkingManager.fetchNextPage(current: viewModel.page) { result in
-        guard case .success(let response) = result else { return }
+        guard case .success(let response) = result else {
+            // No new data to apply: end the pending request so it can be retried.
+            self.collectionView.ss.finishNextRequest()
+            return
+        }
         self.collectionView.ss.extendViewModel(
             page: response.page,
             hasNext: response.hasNext
@@ -494,6 +498,8 @@ collectionView.ss.onNextRequest { [weak self] viewModel in
 ```
 
 `extendViewModel` merges by section identifier — if a section with the same ID exists, new items are appended to it. Otherwise, a new section is added.
+
+> **Ending a request:** While a request is in flight, `onNextRequest` is not called again. The request ends when you apply the response through any `ss` view model API (`extendViewModel`, `loadPage`, `setViewModel`, ...). If the request fails or is cancelled and you have nothing to apply, call `finishNextRequest()` — otherwise no further next page will be requested.
 
 #### Page-Based Data Management with `loadPage`
 
@@ -520,7 +526,10 @@ Combine it with `onNextRequest` to handle pagination seamlessly:
 collectionView.ss.onNextRequest { [weak self] viewModel in
     guard let self = self else { return }
     NetworkingManager.fetchNextPage(current: viewModel.page + 1) { result in
-        guard case .success(let response) = result else { return }
+        guard case .success(let response) = result else {
+            self.collectionView.ss.finishNextRequest()
+            return
+        }
         self.collectionView.ss.loadPage(response.page, hasNext: response.hasNext) { builder in
             builder.section("productList") {
                 builder.cells(response.productList, cellType: ProductCell.self)

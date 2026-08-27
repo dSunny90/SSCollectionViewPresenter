@@ -94,9 +94,16 @@ public final class SSCollectionViewPresenter: NSObject {
     // MARK: - Pagination
 
     /// Closure called when the next page of data should be loaded.
-    internal var nextRequestBlock: ((SSCollectionViewModel) -> Void)?
+    internal var nextRequestBlock: ((SSCollectionViewModel) -> Void)? {
+        didSet { requestFirstPageIfNeeded() }
+    }
 
     /// Flag indicating whether a pagination request is in progress.
+    ///
+    /// Set when `nextRequestBlock` is called. Cleared only when the response
+    /// arrives through ``updateViewModel(_:)`` (every `ss` view model API)
+    /// or by ``finishNextRequest()``. Internal write-backs to `viewModel`
+    /// (selection, collapse, reorder) do not clear it.
     internal var isLoadingNextPage: Bool = false
 
     // MARK: - Scroll Delegate
@@ -310,7 +317,13 @@ public final class SSCollectionViewPresenter: NSObject {
     /// Use this for **full replacements** (`setViewModel`, `buildViewModel`,
     /// `extendViewModel`). For incremental mutations (append, insert, delete,
     /// update), assign to `viewModel` directly.
+    ///
+    /// Every `ss` view model API ends here, so this is also where a pending
+    /// next-page request is considered answered.
     internal func updateViewModel(_ viewModel: SSCollectionViewModel) {
+        isLoadingNextPage = false
+        defer { requestFirstPageIfNeeded() }
+
         guard let collectionView = collectionView else {
             self.viewModel = viewModel
             return
@@ -322,6 +335,40 @@ public final class SSCollectionViewPresenter: NSObject {
         if isPagingEnabled {
             pageDidAppearBlock?(collectionView, currentPageIndex)
         }
+    }
+
+    // MARK: - Next Page Request
+
+    /// Requests the first page when the view model has no sections yet but
+    /// reports `hasNext`.
+    ///
+    /// Runs on the next run loop turn so that a handler registered right
+    /// after the view model is set still receives the call.
+    private func requestFirstPageIfNeeded() {
+        guard let viewModel = viewModel,
+              viewModel.sections.isEmpty,
+              viewModel.hasNext,
+              !isLoadingNextPage,
+              nextRequestBlock != nil
+        else { return }
+
+        isLoadingNextPage = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            guard let viewModel = self.viewModel,
+                  let nextRequestBlock = self.nextRequestBlock
+            else {
+                self.isLoadingNextPage = false
+                return
+            }
+            nextRequestBlock(viewModel)
+        }
+    }
+
+    /// Marks the pending next-page request as finished without new data,
+    /// for example after it failed, so that it can be requested again.
+    internal func finishNextRequest() {
+        isLoadingNextPage = false
     }
 
     // MARK: - Section/Item Control
