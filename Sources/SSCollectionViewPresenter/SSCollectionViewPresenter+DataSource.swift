@@ -20,26 +20,14 @@ extension SSCollectionViewPresenter: UICollectionViewDataSource {
             return viewModel.sections.count
         }
 
-        if viewModel.sections.isEmpty, viewModel.hasNext {
-            isLoadingNextPage = true
-            nextRequestBlock?(viewModel)
-        }
-        /// Called as part of the layout cycle to determine the number of sections.
-        /// This is one of the earliest entry points in a layout pass.
-        ///
-        /// If you need to adjust layout-related states (e.g., content offset),
-        /// defer them using `DispatchQueue.main.async` to avoid interfering
-        /// with UIKit’s internal layout process.
-        DispatchQueue.main.async {
-            if self.isAlignCenter {
-                collectionView.setInitialOffsetIfNeeded(animated: false)
-            }
-            if self.isInfinitePage {
-                collectionView.remapContentOffsetIfNeeded()
-            }
-            if self.isAutoRolling {
-                self.cancelAutoRolling()
-                self.perform(#selector(self.runAutoRolling), with: nil, afterDelay: 3)
+        // Called as part of the layout cycle to determine the number of
+        // sections, one of the earliest entry points in a layout pass.
+        // Layout-related state (e.g. content offset) is adjusted on the next
+        // run loop turn so it does not interfere with UIKit's layout.
+        if needsPagingSetup {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.performPagingSetupIfNeeded()
             }
         }
         return viewModel.sections.count

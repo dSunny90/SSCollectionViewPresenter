@@ -40,7 +40,7 @@ public final class SSCollectionViewPresenter: NSObject {
     /// The current view model backing the collection view.
     internal var viewModel: SSCollectionViewModel? {
         didSet {
-            guard let viewModel = viewModel, let collectionView = collectionView else { return }
+            guard let viewModel, let collectionView else { return }
             // iOS 14 introduced UICollectionView's registration-based API as
             // a more modern alternative to explicit register(_:) calls.
             // I know this API exists, but I have not adopted it here yet
@@ -60,7 +60,14 @@ public final class SSCollectionViewPresenter: NSObject {
                     collectionView.registerFooter(footer.binderType)
                 }
             }
-            isLoadingNextPage = false
+            needsPagingSetup = true
+            // Remember the page shown before the change. Laying out the new
+            // data may move the offset (and `currentPageIndex` with it)
+            // before the paging setup runs. Keep the first value when
+            // several changes arrive before one setup.
+            if pageIndexToRestore == nil {
+                pageIndexToRestore = currentPageIndex
+            }
 
             if #available(iOS 13.0, *) {
                 if dataSourceMode == .diffable {
@@ -142,7 +149,28 @@ public final class SSCollectionViewPresenter: NSObject {
     // MARK: - Paging Options
 
     /// The paging configuration for the collection view.
-    internal var pagingConfig = PagingConfiguration(isEnabled: false)
+    ///
+    /// The single source of truth for auto-rolling: turning
+    /// `isAutoRolling` on schedules the first tick, turning it off cancels
+    /// any pending tick, and changing the interval reschedules. The interval
+    /// is normalized on every assignment (see
+    /// ``normalizedAutoRollingTimeInterval(_:)``).
+    internal var pagingConfig = PagingConfiguration(isEnabled: false) {
+        didSet {
+            pagingConfig.autoRollingTimeInterval = Self.normalizedAutoRollingTimeInterval(
+                pagingConfig.autoRollingTimeInterval
+            )
+            guard pagingConfig.isAutoRolling != oldValue.isAutoRolling
+                  || pagingConfig.autoRollingTimeInterval != oldValue.autoRollingTimeInterval
+            else { return }
+
+            if pagingConfig.isAutoRolling {
+                scheduleAutoRolling()
+            } else {
+                cancelAutoRolling()
+            }
+        }
+    }
 
     internal var isCustomPagingEnabled: Bool {
         get { pagingConfig.isEnabled }
@@ -173,6 +201,18 @@ public final class SSCollectionViewPresenter: NSObject {
         get { pagingConfig.autoRollingTimeInterval }
         set { pagingConfig.autoRollingTimeInterval = newValue }
     }
+
+    // MARK: - Auto-Rolling State
+
+    /// Fallback interval used when an invalid auto-rolling interval is given.
+    internal static let defaultAutoRollingTimeInterval: TimeInterval = 3.0
+
+    /// Shortest allowed auto-rolling interval. Keeps the interval longer
+    /// than the page scroll animation (about 0.3 seconds).
+    internal static let minimumAutoRollingTimeInterval: TimeInterval = 0.5
+
+    /// Whether an auto-rolling tick is currently scheduled.
+    internal private(set) var hasPendingAutoRollingTick: Bool = false
 
     // MARK: - Reorder
 
@@ -268,7 +308,21 @@ public final class SSCollectionViewPresenter: NSObject {
     internal var currentPageIndex: Int = 0
 
     /// Indicates whether a programmatic scroll animation is in progress.
-    internal var isProgrammaticScrollAnimating: Bool = false
+    internal var isProgrammaticScrollAnimating: Bool = false {
+        didSet {
+            guard isProgrammaticScrollAnimating != oldValue else { return }
+            programmaticScrollStartTime = isProgrammaticScrollAnimating ? CACurrentMediaTime() : nil
+        }
+    }
+
+    /// When the current programmatic scroll started, used to detect a scroll
+    /// whose end callback never arrived.
+    internal var programmaticScrollStartTime: CFTimeInterval?
+
+    /// A programmatic scroll still marked as animating after this many
+    /// seconds is treated as lost. UIKit's page scroll animation takes about
+    /// 0.3 seconds.
+    internal static let programmaticScrollStaleTimeout: CFTimeInterval = 1.0
 
     /// Accumulated page offset requested during an ongoing animation.
     internal var pendingPageOffset: Int = 0
@@ -277,6 +331,22 @@ public final class SSCollectionViewPresenter: NSObject {
     internal var isPagingEnabled: Bool {
         isCustomPagingEnabled || isInfinitePage || isAutoRolling
     }
+
+    /// Set whenever `viewModel` changes; cleared by
+    /// ``performPagingSetupIfNeeded()`` once the paging state has been
+    /// brought in line with the new data.
+    internal var needsPagingSetup: Bool = false
+
+    /// Item count of the paging section at the last paging setup.
+    private var lastPagingItemCount: Int = 0
+
+    /// Page shown when `viewModel` last changed, kept until the paging
+    /// setup moves back to it.
+    private var pageIndexToRestore: Int?
+
+    /// True while the paging setup moves the offset back to a page. Scroll
+    /// callbacks caused by that move are not page changes and are ignored.
+    internal private(set) var isRestoringPage: Bool = false
 
     // MARK: - Initialization
 
@@ -324,9 +394,14 @@ public final class SSCollectionViewPresenter: NSObject {
         isLoadingNextPage = false
         defer { requestFirstPageIfNeeded() }
 
-        guard let collectionView = collectionView else {
+        guard let collectionView else {
             self.viewModel = viewModel
             return
+        }
+        // A page that no longer exists falls back to the first page, so the
+        // callbacks below never report an index outside the new data.
+        if currentPageIndex >= viewModel.sections.first?.items.count ?? 0 {
+            currentPageIndex = 0
         }
         if isPagingEnabled {
             pageWillAppearBlock?(collectionView, currentPageIndex)
@@ -334,6 +409,53 @@ public final class SSCollectionViewPresenter: NSObject {
         self.viewModel = viewModel
         if isPagingEnabled {
             pageDidAppearBlock?(collectionView, currentPageIndex)
+        }
+    }
+
+    // MARK: - Paging Setup
+
+    /// Brings the paging state in line with the current data, once per
+    /// `viewModel` change.
+    ///
+    /// Called after the collection view has laid out the new data: from
+    /// `numberOfSections(in:)` (deferred to the next run loop turn) in
+    /// traditional mode, and from the snapshot apply completion in diffable
+    /// mode. Repeated layout passes without a data change do nothing.
+    ///
+    /// - Item count changed: the same offset would now show a different
+    ///   item, so the offset is moved back to the page shown before the
+    ///   change. The first load (the section was empty before) and a page
+    ///   that no longer exists go to the first page. With the same item
+    ///   count the offset is left as it is.
+    /// - Infinite paging: re-centers the offset in the middle copy.
+    /// - Auto-rolling: starts it if no tick is pending; a pending tick is
+    ///   left alone so frequent updates do not keep postponing it.
+    internal func performPagingSetupIfNeeded() {
+        guard let collectionView, needsPagingSetup else { return }
+        needsPagingSetup = false
+        let restoringPage = pageIndexToRestore ?? currentPageIndex
+        pageIndexToRestore = nil
+        collectionView.layoutIfNeeded()
+
+        let itemCount = viewModel?.sections.first?.items.count ?? 0
+        let previousItemCount = lastPagingItemCount
+        lastPagingItemCount = itemCount
+
+        if isPagingEnabled, itemCount > 0, itemCount != previousItemCount {
+            let page = (previousItemCount > 0 && restoringPage < itemCount) ? restoringPage : 0
+            currentPageIndex = page
+            pendingPageOffset = 0
+            // Setting the offset stops any running scroll animation, and
+            // UIKit reports that as ended at the stopped offset. Ignore it.
+            isRestoringPage = true
+            collectionView.setContentOffset(toPage: page, itemCount: itemCount)
+            isRestoringPage = false
+        }
+        if isInfinitePage {
+            collectionView.remapContentOffsetIfNeeded()
+        }
+        if isAutoRolling, !hasPendingAutoRollingTick {
+            scheduleAutoRolling()
         }
     }
 
@@ -672,30 +794,124 @@ public final class SSCollectionViewPresenter: NSObject {
 
     // MARK: - Auto-Rolling
 
-    /// Cancels any pending auto-rolling operations.
-    internal func cancelAutoRolling() {
-        NSObject.cancelPreviousPerformRequests(
-            withTarget: self,
-            selector: #selector(self.runAutoRolling),
-            object: nil
-        )
+    /// Whether auto-rolling can advance a page right now.
+    internal enum AutoRollingAvailability: Equatable {
+        /// A tick may scroll to the next page.
+        case available
+        /// Temporarily blocked (the user is touching or scrolling, another
+        /// programmatic scroll is animating, or the view is covered by a
+        /// presented view controller). Try again after one interval.
+        case deferred
+        /// Blocked until something changes (auto-rolling is off, the view
+        /// left the window, there are fewer than two items, or another
+        /// presenter has replaced this one on the collection view).
+        /// Restarted by the event that clears it.
+        case unavailable
     }
 
-    /// Performs an automatic scroll to the next page and schedules the next one.
+    /// Evaluates the conditions for auto-rolling.
+    internal var autoRollingAvailability: AutoRollingAvailability {
+        guard isAutoRolling,
+              let collectionView,
+              collectionView.presenter === self,
+              collectionView.window != nil,
+              (viewModel?.sections.first?.items.count ?? 0) > 1
+        else { return .unavailable }
+
+        if collectionView.isTracking
+            || collectionView.isDragging
+            || collectionView.isDecelerating
+            || isProgrammaticScrollAnimating
+        {
+            return .deferred
+        }
+        return .available
+    }
+
+    /// Returns a usable auto-rolling interval.
     ///
-    /// Requires `isAutoRolling` to be enabled. This method calls itself
-    /// recursively at intervals defined by `pagingTimeInterval`.
-    @objc internal func runAutoRolling() {
+    /// Non-finite or non-positive values are rejected (assertion in debug)
+    /// and replaced by ``defaultAutoRollingTimeInterval``; values below
+    /// ``minimumAutoRollingTimeInterval`` are raised to it.
+    internal static func normalizedAutoRollingTimeInterval(
+        _ interval: TimeInterval
+    ) -> TimeInterval {
+        guard interval.isFinite, interval > 0 else {
+            assertionFailure(
+                "⚠️ [SSCollectionViewPresenter] autoRollingTimeInterval must be a positive number (got \(interval)). Using \(defaultAutoRollingTimeInterval)."
+            )
+            return defaultAutoRollingTimeInterval
+        }
+        return max(interval, minimumAutoRollingTimeInterval)
+    }
+
+    /// Schedules the next auto-rolling tick after `pagingTimeInterval`,
+    /// replacing any pending one.
+    ///
+    /// This is the only place that schedules a tick. Nothing is scheduled
+    /// while auto-rolling is ``AutoRollingAvailability/unavailable``.
+    internal func scheduleAutoRolling() {
         cancelAutoRolling()
-        guard let collectionView = collectionView else { return }
-        collectionView.scrollPages(by: 1, animated: true)
+        guard isAutoRolling else { return }
+        guard autoRollingAvailability != .unavailable else { return }
+
+        hasPendingAutoRollingTick = true
         perform(
-            #selector(self.runAutoRolling),
+            #selector(self.autoRollingTick),
             with: nil,
             afterDelay: pagingTimeInterval
         )
     }
 
+    /// Cancels the pending auto-rolling tick, if any.
+    ///
+    /// Does not change `isAutoRolling`.
+    internal func cancelAutoRolling() {
+        hasPendingAutoRollingTick = false
+        NSObject.cancelPreviousPerformRequests(
+            withTarget: self,
+            selector: #selector(self.autoRollingTick),
+            object: nil
+        )
+    }
+
+    /// Advances one page if auto-rolling is available.
+    ///
+    /// The scroll goes through the same programmatic-scroll state as
+    /// ``moveToNextPage(animated:)``, so page moves requested during the
+    /// animation are queued. The next tick is rescheduled when the animation
+    /// ends (`scrollViewDidEndScrollingAnimation(_:)`); a fallback tick is
+    /// scheduled in case that callback never arrives.
+    @objc internal func autoRollingTick() {
+        hasPendingAutoRollingTick = false
+        endStaleProgrammaticScrollIfNeeded()
+
+        switch autoRollingAvailability {
+        case .unavailable:
+            return
+        case .deferred:
+            scheduleAutoRolling()
+        case .available:
+            guard let collectionView else { return }
+            isProgrammaticScrollAnimating = true
+            collectionView.scrollPages(by: 1, animated: true)
+            // Fallback in case the animation's end callback never arrives.
+            // Normally `scrollViewDidEndScrollingAnimation(_:)` replaces it,
+            // so the interval is measured from the end of the animation.
+            scheduleAutoRolling()
+        }
+    }
+
+    /// Clears a programmatic scroll state whose end callback never arrived,
+    /// so that auto-rolling and queued page moves are not blocked forever.
+    private func endStaleProgrammaticScrollIfNeeded() {
+        guard isProgrammaticScrollAnimating,
+              let startTime = programmaticScrollStartTime,
+              CACurrentMediaTime() - startTime > Self.programmaticScrollStaleTimeout
+        else { return }
+        endProgrammaticScrollAnimating()
+        pendingPageOffset = 0
+    }
     // MARK: - Presentation
 
     /// Applies the current snapshot to the diffable data source.
@@ -749,36 +965,46 @@ public final class SSCollectionViewPresenter: NSObject {
 
     /// Scrolls to the next page programmatically.
     ///
-    /// Cancels any active auto-rolling. If an animation is already in progress,
-    /// the request is queued.
+    /// Cancels the pending auto-rolling tick; auto-rolling resumes after the
+    /// move completes. If an animation is already in progress, the request
+    /// is queued.
     ///
     /// - Parameter animated: Whether to animate the transition.
     internal func moveToNextPage(animated: Bool) {
-        guard let collectionView = collectionView else { return }
+        guard let collectionView else { return }
         cancelAutoRolling()
+        endStaleProgrammaticScrollIfNeeded()
         if isProgrammaticScrollAnimating {
             pendingPageOffset += 1
             return
         }
         isProgrammaticScrollAnimating = true
         collectionView.scrollPages(by: 1, animated: animated)
+        if !isProgrammaticScrollAnimating {
+            scheduleAutoRolling()
+        }
     }
 
     /// Scrolls to the previous page programmatically.
     ///
-    /// Cancels any active auto-rolling. If an animation is already in progress,
-    /// the request is queued.
+    /// Cancels the pending auto-rolling tick; auto-rolling resumes after the
+    /// move completes. If an animation is already in progress, the request
+    /// is queued.
     ///
     /// - Parameter animated: Whether to animate the transition.
     internal func moveToPreviousPage(animated: Bool) {
-        guard let collectionView = collectionView else { return }
+        guard let collectionView else { return }
         cancelAutoRolling()
+        endStaleProgrammaticScrollIfNeeded()
         if isProgrammaticScrollAnimating {
             pendingPageOffset -= 1
             return
         }
         isProgrammaticScrollAnimating = true
         collectionView.scrollPages(by: -1, animated: animated)
+        if !isProgrammaticScrollAnimating {
+            scheduleAutoRolling()
+        }
     }
 
     /// Marks the programmatic scroll animation as complete.

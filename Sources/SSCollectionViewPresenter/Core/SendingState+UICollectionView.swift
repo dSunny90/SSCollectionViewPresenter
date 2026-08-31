@@ -736,20 +736,26 @@ extension SendingState where Base: UICollectionView {
         base.presenter?.pagingConfig = config
     }
 
-    /// Cancels auto rolling and marks auto rolling as inactive.
+    /// Stops auto rolling.
     ///
-    /// Sets `presenter`'s `isAutoRolling` to `false` before cancelling.
+    /// Equivalent to setting `isAutoRolling` to `false` through
+    /// ``setPagingEnabled(_:)``: the pending page move is cancelled and no
+    /// further moves are scheduled.
     public func cancelAutoRolling() {
         base.presenter?.isAutoRolling = false
-        base.presenter?.cancelAutoRolling()
     }
 
-    /// Starts auto rolling and marks auto rolling as active.
+    /// Starts auto rolling.
     ///
-    /// Sets `presenter`'s `isAutoRolling` to `true` before starting.
+    /// Equivalent to setting `isAutoRolling` to `true` through
+    /// ``setPagingEnabled(_:)``. The first page move happens after
+    /// `autoRollingTimeInterval`; calling this while auto rolling is already
+    /// running restarts that wait. Pages advance only while the collection
+    /// view is on screen, not covered by a presented view controller, not
+    /// being touched or scrolled, and has at least two items.
     public func runAutoRolling() {
         base.presenter?.isAutoRolling = true
-        base.presenter?.runAutoRolling()
+        base.presenter?.scheduleAutoRolling()
     }
 
     // MARK: - Paging Actions

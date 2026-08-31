@@ -315,6 +315,24 @@ extension UICollectionView {
         }
     }
 
+    /// Moves to the given page without animation.
+    ///
+    /// - Parameters:
+    ///   - page: The page index in the data (not counting infinite-paging
+    ///     copies). With infinite paging the page in the middle copy is used.
+    ///   - itemCount: The number of items in the paging section.
+    internal func setContentOffset(toPage page: Int, itemCount: Int) {
+        var layoutPage = page
+        if presenter?.isInfinitePage == true, itemCount > 1 {
+            layoutPage += itemCount
+        }
+        let firstOffset = isAlignCenter ? max(minOffset, centerInitialOffset) : minOffset
+        let lastOffset = max(firstOffset, isAlignCenter ? min(maxOffset, centerFinalOffset) : maxOffset)
+        let pageStart = isAlignCenter ? centerInitialOffset : minOffset
+        let target = pageStart + CGFloat(layoutPage) * pageLength
+        setContentOffset(value: min(max(target, firstOffset), lastOffset), animated: false)
+    }
+
     /// Re-centers contentOffset near duplicated edges to maintain infinite scroll.
     internal func remapContentOffsetIfNeeded() {
         guard let segments = presenter?.duplicatedItemCount else { return }
@@ -492,12 +510,28 @@ extension UICollectionView {
     ///   - value: The offset value to apply on the horizontal or vertical axis.
     ///   - animated: Whether to animate the offset change.
     private func setContentOffset(value: CGFloat, animated: Bool) {
-        guard let flowLayout = collectionViewLayout as? UICollectionViewFlowLayout else { return }
+        guard let flowLayout = collectionViewLayout as? UICollectionViewFlowLayout else {
+            presenter?.endProgrammaticScrollAnimating()
+            return
+        }
         let currentOffset = contentOffset
+        let target: CGPoint
+        let distance: CGFloat
         if flowLayout.scrollDirection == .horizontal {
-            setContentOffset(CGPoint(x: value, y: currentOffset.y), animated: animated)
+            target = CGPoint(x: value, y: currentOffset.y)
+            distance = abs(value - currentOffset.x)
         } else {
-            setContentOffset(CGPoint(x: currentOffset.x, y: value), animated: animated)
+            target = CGPoint(x: currentOffset.x, y: value)
+            distance = abs(value - currentOffset.y)
+        }
+
+        // UIKit sends `scrollViewDidEndScrollingAnimation(_:)` only for an
+        // animated change that actually moves. In every other case end the
+        // programmatic scroll state here, or it would stay set forever.
+        let willAnimate = animated && distance >= 0.5
+        setContentOffset(target, animated: willAnimate)
+        if !willAnimate {
+            presenter?.endProgrammaticScrollAnimating()
         }
     }
 }

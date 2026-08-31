@@ -15,7 +15,7 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
 
         guard let collectionView = scrollView as? UICollectionView else { return }
 
-        if isPagingEnabled {
+        if isPagingEnabled, !isRestoringPage {
             guard let section = viewModel?.sections.first, section.items.count > 0 else { return }
             let pageIndex = Int(round(collectionView.currentPage))
             let adjustedIndex = pageIndex % section.items.count
@@ -36,9 +36,14 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
 
         guard let collectionView = scrollView as? UICollectionView else { return }
 
-        if isAutoRolling {
-            cancelAutoRolling()
-        }
+        cancelAutoRolling()
+
+        // A user drag interrupts any programmatic scroll animation, and
+        // `scrollViewDidEndScrollingAnimation(_:)` is not guaranteed to follow.
+        // Drop the programmatic state so later page moves are not queued
+        // forever.
+        endProgrammaticScrollAnimating()
+        pendingPageOffset = 0
 
         if isPagingEnabled {
             pageWillDisappearBlock?(collectionView, currentPageIndex)
@@ -73,7 +78,7 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
         guard let collectionView = scrollView as? UICollectionView else { return }
 
         if isAutoRolling {
-            perform(#selector(self.runAutoRolling), with: nil, afterDelay: pagingTimeInterval)
+            scheduleAutoRolling()
         }
 
         // After scrolling fully stops, remap offset for infinite scroll once
@@ -93,13 +98,18 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
 
         endProgrammaticScrollAnimating()
 
+        // Animation stopped by the paging setup moving back to a page; the
+        // setup handles the page state itself.
+        guard !isRestoringPage else { return }
+
         // If there are queued page moves, perform them now as a single offset
         let offset = pendingPageOffset
         if offset != 0 {
             pendingPageOffset = 0
             isProgrammaticScrollAnimating = true
             collectionView.scrollPages(by: offset, animated: true)
-            return
+            // Another animation started; this method runs again when it ends.
+            if isProgrammaticScrollAnimating { return }
         }
 
         // After programmatic animation ends, remap offset for infinite scroll once
@@ -109,7 +119,7 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
 
         // No more queued moves; schedule auto-rolling and notify page appearance
         if isAutoRolling {
-            perform(#selector(self.runAutoRolling), with: nil, afterDelay: pagingTimeInterval)
+            scheduleAutoRolling()
         }
 
         if isPagingEnabled {

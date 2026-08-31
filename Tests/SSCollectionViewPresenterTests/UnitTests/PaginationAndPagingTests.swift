@@ -200,48 +200,6 @@ final class PaginationAndPagingTests: XCTestCase {
         XCTAssertEqual(itemCount, 1, "Single item should not be triplicated")
     }
 
-    // MARK: - Programmatic Paging
-
-    func test_move_to_next_page_sets_programmatic_scroll_flag() {
-        // Given
-        let cv = makeCollectionView()
-        cv.ss.setupPresenter()
-        cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        cv.layoutIfNeeded()
-        cv.ss.setPagingEnabled(SSCollectionViewPresenter.PagingConfiguration(isAlignCenter: true))
-
-        // When
-        cv.ss.moveToNextPage(animated: false)
-
-        // Then
-        XCTAssertTrue(cv.presenter?.isProgrammaticScrollAnimating ?? false)
-    }
-
-    func test_move_to_previous_page_sets_programmatic_scroll_flag() {
-        // Given
-        let cv = makeCollectionView()
-        cv.ss.setupPresenter()
-        cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self)
-            }
-        }
-        cv.reloadData()
-        cv.layoutIfNeeded()
-        cv.ss.setPagingEnabled(SSCollectionViewPresenter.PagingConfiguration(isAlignCenter: true))
-
-        // When
-        cv.ss.moveToPreviousPage(animated: false)
-
-        // Then
-        XCTAssertTrue(cv.presenter?.isProgrammaticScrollAnimating ?? false)
-    }
-
     func test_pending_page_offset_queued_during_animation() {
         // Given
         let cv = makeCollectionView()
