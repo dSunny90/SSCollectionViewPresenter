@@ -214,6 +214,11 @@ public final class SSCollectionViewPresenter: NSObject {
     /// Whether an auto-rolling tick is currently scheduled.
     internal private(set) var hasPendingAutoRollingTick: Bool = false
 
+    /// Hidden subview that reports when the collection view enters or
+    /// leaves a window. Installed the first time auto-rolling is turned on,
+    /// at most once per collection view.
+    private weak var windowObserverView: WindowObserverView?
+
     // MARK: - Reorder
 
     /// Whether drag & drop reordering is enabled.
@@ -822,6 +827,7 @@ public final class SSCollectionViewPresenter: NSObject {
             || collectionView.isDragging
             || collectionView.isDecelerating
             || isProgrammaticScrollAnimating
+            || owningViewController?.presentedViewController != nil
         {
             return .deferred
         }
@@ -853,6 +859,7 @@ public final class SSCollectionViewPresenter: NSObject {
     internal func scheduleAutoRolling() {
         cancelAutoRolling()
         guard isAutoRolling else { return }
+        installWindowObserverIfNeeded()
         guard autoRollingAvailability != .unavailable else { return }
 
         hasPendingAutoRollingTick = true
@@ -912,6 +919,55 @@ public final class SSCollectionViewPresenter: NSObject {
         endProgrammaticScrollAnimating()
         pendingPageOffset = 0
     }
+
+    /// The nearest view controller in the collection view's responder chain.
+    private var owningViewController: UIViewController? {
+        var responder: UIResponder? = collectionView
+        while let current = responder {
+            if let viewController = current as? UIViewController {
+                return viewController
+            }
+            responder = current.next
+        }
+        return nil
+    }
+
+    /// Adds the hidden window observer to the collection view.
+    ///
+    /// There is at most one observer per collection view: a presenter set up
+    /// again on the same collection view (`setupPresenter`) reuses the one
+    /// already there. The observer reports to whichever presenter the
+    /// collection view currently has, so it never needs rebinding.
+    private func installWindowObserverIfNeeded() {
+        guard windowObserverView == nil, let collectionView else { return }
+
+        if let existing = collectionView.subviews.lazy
+            .compactMap({ $0 as? WindowObserverView })
+            .first
+        {
+            windowObserverView = existing
+            return
+        }
+
+        let observer = WindowObserverView()
+        windowObserverView = observer
+        collectionView.addSubview(observer)
+        // Turn reporting on only after adding: `addSubview` calls
+        // `didMoveToWindow()` synchronously, which would otherwise re-enter
+        // `scheduleAutoRolling()` while it is still running.
+        observer.isReportingWindowChanges = true
+    }
+
+    /// Called by the window observer when the collection view enters or
+    /// leaves a window.
+    internal func collectionViewDidMoveToWindow(_ window: UIWindow?) {
+        if window == nil {
+            cancelAutoRolling()
+        } else {
+            scheduleAutoRolling()
+        }
+    }
+
     // MARK: - Presentation
 
     /// Applies the current snapshot to the diffable data source.
@@ -1010,5 +1066,39 @@ public final class SSCollectionViewPresenter: NSObject {
     /// Marks the programmatic scroll animation as complete.
     internal func endProgrammaticScrollAnimating() {
         isProgrammaticScrollAnimating = false
+    }
+}
+
+// MARK: - WindowObserverView
+
+/// A hidden, zero-sized view that reports window changes of its superview.
+///
+/// `SSCollectionViewPresenter` is not a view, so it cannot override
+/// `didMoveToWindow()`. It adds this view to the collection view instead to
+/// stop auto-rolling when the collection view leaves the screen and to
+/// restart it when it returns.
+///
+/// Window changes go to the collection view's current `presenter`, looked up
+/// at the time of the change, so one observer serves every presenter that
+/// is set up on the collection view.
+internal final class WindowObserverView: UIView {
+    /// Off until the view has been added, so the initial `addSubview`
+    /// does not report.
+    var isReportingWindowChanges: Bool = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isHidden = true
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard isReportingWindowChanges else { return }
+        (superview as? UICollectionView)?.presenter?.collectionViewDidMoveToWindow(window)
     }
 }
