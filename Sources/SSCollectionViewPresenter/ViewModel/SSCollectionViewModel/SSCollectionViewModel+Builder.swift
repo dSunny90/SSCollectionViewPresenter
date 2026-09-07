@@ -238,19 +238,24 @@ extension SSCollectionViewModel {
         /// - Parameters:
         ///   - model: The model to bind to the cell.
         ///   - cellType: The cell type that renders `model`.
+        ///   - id: A stable identifier for the item. With the diffable data
+        ///         source, rebuilding the view model keeps the cell of an
+        ///         item whose identifier was already shown, so only the
+        ///         changes animate.
         ///   - actionClosure: A closure invoked when the cell sends an action.
         ///                    Receives the index path, the cell, an action name,
         ///                    and an optional input value.
         public func cell<T, V>(
             _ model: T,
             cellType: V.Type,
+            id: String? = nil,
             indexTitle: String? = nil,
             actionClosure: CellActionClosure? = nil
         )
             where V: SSCollectionViewCellProtocol, V.Input == T
         {
             ensureSectionIfNeeded()
-            let cell = CellInfo(BindingStore<T, V>(state: model))
+            let cell = CellInfo(BindingStore<T, V>(state: model, identifier: id))
             cell.indexTitle = indexTitle
             cell.actionClosure = actionClosure
             currentItems.append(cell)
@@ -261,12 +266,17 @@ extension SSCollectionViewModel {
         /// - Parameters:
         ///   - models: A sequence of models to bind, one cell per element.
         ///   - cellType: The cell type that renders each element.
+        ///   - id: Returns a stable identifier for each element.
+        ///         With the diffable data source, rebuilding the view model
+        ///         keeps the cells of items whose identifiers were already shown,
+        ///         so only the changes animate.
         ///   - actionClosure: A closure invoked when the cell sends an action.
         ///                    Receives the index path, the cell, an action name,
         ///                    and an optional input value.
         public func cells<S: Sequence, V>(
             _ models: S,
             cellType: V.Type,
+            id: ((S.Element) -> String)? = nil,
             indexTitle: ((S.Element) -> String?)? = nil,
             actionClosure: CellActionClosure? = nil
         )
@@ -274,7 +284,7 @@ extension SSCollectionViewModel {
         {
             ensureSectionIfNeeded()
             let items = models.map { model -> CellInfo in
-                let cell = CellInfo(BindingStore<S.Element, V>(state: model))
+                let cell = CellInfo(BindingStore<S.Element, V>(state: model, identifier: id?(model)))
                 cell.indexTitle = indexTitle?(model)
                 cell.actionClosure = actionClosure
                 return cell

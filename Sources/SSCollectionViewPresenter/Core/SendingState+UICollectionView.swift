@@ -119,8 +119,8 @@ extension SendingState where Base: UICollectionView {
     /// - Parameters:
     ///   - section: The index of the section to toggle.
     ///   - completion: A closure called after the animation completes.
-    ///                 Receives `true` if the section is now expanded,
-    ///                 `false` if collapsed.
+    ///                 Receives `true` if the section is now collapsed,
+    ///                 `false` if expanded.
     public func toggleSection(_ section: Int, completion: @escaping ((Bool) -> Void)) {
         base.presenter?.toggleSection(section, completion: completion)
     }
@@ -171,7 +171,7 @@ extension SendingState where Base: UICollectionView {
         build(builder)
         let model = builder.build(page: page, hasNext: hasNext)
         base.presenter?.updateViewModel(model)
-        return model
+        return base.presenter?.viewModel ?? model
     }
 
     /// Extends the current view model by appending new sections and items.
@@ -248,7 +248,7 @@ extension SendingState where Base: UICollectionView {
         }
 
         base.presenter?.updateViewModel(model)
-        return model
+        return base.presenter?.viewModel ?? model
     }
 
     // MARK: - Prefetching
@@ -419,6 +419,7 @@ extension SendingState where Base: UICollectionView {
     /// Applies a section snapshot for the section matching the given identifier.
     ///
     /// Updates only the specified section without affecting other sections.
+    /// The section's items in the view model are replaced as well.
     /// Requires `.diffable` data source mode.
     ///
     /// - Parameters:
@@ -551,7 +552,7 @@ extension SendingState where Base: UICollectionView {
         model.hasNext = hasNext
         model.setPage(page, sections: sections)
         base.presenter?.updateViewModel(model)
-        return model
+        return base.presenter?.viewModel ?? model
     }
 
     /// Stores sections for a given page using the builder pattern
@@ -616,7 +617,7 @@ extension SendingState where Base: UICollectionView {
         guard var model = base.presenter?.viewModel else { return nil }
         model.removePage(page)
         base.presenter?.updateViewModel(model)
-        return model
+        return base.presenter?.viewModel ?? model
     }
 
     /// Configures the pagination handler for loading the next page.

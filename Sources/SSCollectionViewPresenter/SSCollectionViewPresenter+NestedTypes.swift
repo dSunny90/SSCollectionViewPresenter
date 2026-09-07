@@ -558,6 +558,12 @@ extension SSCollectionViewPresenter {
         /// headers and footers.
         private var snapshot: NSDiffableDataSourceSnapshot<SectionInfo, CellInfo>?
 
+        /// Kept items with new contents, reconfigured on the next apply.
+        private var itemsToReconfigure: Set<CellInfo> = []
+
+        /// The header or footer data each supplementary view shows.
+        private let shownSupplementaryInfos = NSMapTable<UICollectionReusableView, ReusableViewInfo>.weakToWeakObjects()
+
         // MARK: - Reorder Page Cache
         private var isReorderingTransaction: Bool = false
         private var cachedPage: Int?
@@ -612,7 +618,7 @@ extension SSCollectionViewPresenter {
                 if let actionClosure = item.actionClosure {
                     cell.actionClosure = { [weak cell] actionName, input in
                         guard let cell = cell else { return }
-                        actionClosure(indexPath, cell, actionName, input)
+                        actionClosure(cell.indexPath ?? indexPath, cell, actionName, input)
                     }
                 } else {
                     cell.actionClosure = nil
@@ -627,8 +633,9 @@ extension SSCollectionViewPresenter {
                 return cell
             }
 
-            aDataSource.supplementaryViewProvider = { cv, kind, indexPath in
-                guard let snapshot = self.snapshot else { return cv.dequeueDefaultSupplementaryView(ofKind: kind, for: indexPath) }
+            aDataSource.supplementaryViewProvider = { [weak self] cv, kind, indexPath in
+                guard let self, let snapshot = self.snapshot
+                else { return cv.dequeueDefaultSupplementaryView(ofKind: kind, for: indexPath) }
 
                 let section = snapshot.sectionIdentifiers[indexPath.section]
                 let item: ReusableViewInfo?
@@ -646,16 +653,7 @@ extension SSCollectionViewPresenter {
 
                 let id = String(describing: item.binderType)
                 let view = cv.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: id, for: indexPath)
-                item.apply(to: view)
-
-                if let actionClosure = item.actionClosure {
-                    view.actionClosure = { [weak view] actionName, input in
-                        guard let view = view else { return }
-                        actionClosure(indexPath.section, view, actionName, input)
-                    }
-                } else {
-                    view.actionClosure = nil
-                }
+                self.configure(view, with: item, section: indexPath.section)
 
                 if let actionHandler = actionHandler,
                    let aView = view as? (UIView & EventForwardingProvider)
@@ -684,7 +682,9 @@ extension SSCollectionViewPresenter {
             var snapshot = NSDiffableDataSourceSnapshot<SectionInfo, CellInfo>()
             for section in viewModel.sections {
                 snapshot.appendSections([section])
-                snapshot.appendItems(section.items, toSection: section)
+                if !section.isCollapsed {
+                    snapshot.appendItems(section.items, toSection: section)
+                }
             }
             self.snapshot = snapshot
         }
@@ -699,11 +699,17 @@ extension SSCollectionViewPresenter {
         /// Pass `false` for the initial data load to avoid unnecessary
         /// animation.
         ///
-        /// - Parameter animated: Whether to animate the diff-based
-        ///   changes.
-        internal func applySnapshot(animated: Bool) {
+        /// - Parameters:
+        ///   - animated: Whether to animate the diff-based changes.
+        ///   - completion: Called after the snapshot is applied.
+        internal func applySnapshot(animated: Bool, completion: (() -> Void)? = nil) {
             guard let snapshot = snapshot else { return }
-            dataSource?.apply(snapshot, animatingDifferences: animated)
+            dataSource?.apply(reconfiguringKeptItems(in: snapshot), animatingDifferences: animated) { [weak presenter = self.presenter] in
+                completion?()
+                guard let presenter else { return }
+                presenter.performPagingSetupIfNeeded()
+            }
+            updateShownSupplementaryViews()
         }
 
         /// Applies an independent section snapshot for a specific
@@ -725,25 +731,13 @@ extension SSCollectionViewPresenter {
         ) {
             var sectionSnapshot = NSDiffableDataSourceSectionSnapshot<CellInfo>()
             sectionSnapshot.append(items)
-            dataSource?.apply(sectionSnapshot, to: section, animatingDifferences: animated)
-        }
-
-        /// Returns the current section snapshot for the given
-        /// section (iOS 14+).
-        ///
-        /// Use this to inspect which items are currently in a specific
-        /// section, or to build incremental updates on top of the
-        /// existing snapshot.
-        ///
-        /// - Parameter section: The section identifier to query.
-        /// - Returns: The `NSDiffableDataSourceSectionSnapshot` for
-        ///   the section, or `nil` if the data source has not been
-        ///   configured.
-        @available(iOS 14.0, *)
-        internal func sectionSnapshot(
-            for section: SectionInfo
-        ) -> NSDiffableDataSourceSectionSnapshot<CellInfo>? {
-            dataSource?.snapshot(for: section)
+            dataSource?.apply(sectionSnapshot, to: section, animatingDifferences: animated) { [weak presenter = self.presenter] in
+                guard let presenter else { return }
+                presenter.performPagingSetupIfNeeded()
+            }
+            if let dataSource, !itemsToReconfigure.isEmpty {
+                dataSource.apply(reconfiguringKeptItems(in: dataSource.snapshot()), animatingDifferences: false)
+            }
         }
 
         /// Configures reordering handlers on the diffable data source (iOS 14+).
@@ -769,7 +763,7 @@ extension SSCollectionViewPresenter {
                 let movingItems: [(indexPath: IndexPath, cellInfo: CellInfo)] =
                     transaction.sectionTransactions.flatMap { sectionTransaction in
                         sectionTransaction.difference.compactMap { change in
-                            guard case let .insert(_, item, _?) = change,
+                            guard case let .insert(_, item, _) = change,
                                   let source = self.indexPath(of: item, in: transaction.initialSnapshot)
                             else { return nil }
 
@@ -803,7 +797,7 @@ extension SSCollectionViewPresenter {
                 let movingItems: [(indexPath: IndexPath, cellInfo: CellInfo)] =
                     transaction.sectionTransactions.flatMap { sectionTransaction in
                         sectionTransaction.difference.compactMap { change in
-                            guard case let .insert(_, item, _?) = change,
+                            guard case let .insert(_, item, _) = change,
                                   let source = self.indexPath(of: item, in: transaction.initialSnapshot)
                             else {
                                 return nil
@@ -816,6 +810,8 @@ extension SSCollectionViewPresenter {
                 guard !movingItems.isEmpty else { return }
 
                 self.applyViewModel(from: transaction.finalSnapshot)
+                // Sizes were computed before the view model had the new order.
+                self.presenter?.collectionView?.collectionViewLayout.invalidateLayout()
 
                 // Mark transaction end; cache will be consumed in applyViewModel
                 self.isReorderingTransaction = false
@@ -847,10 +843,13 @@ extension SSCollectionViewPresenter {
         /// - Parameter identifiers: The cell info identifiers to reconfigure.
         @available(iOS 15.0, *)
         internal func reconfigureItems(_ identifiers: [CellInfo]) {
-            guard var currentSnapshot = snapshot else { return }
-            currentSnapshot.reconfigureItems(identifiers)
-            self.snapshot = currentSnapshot
+            guard let snapshot = snapshot else { return }
+            let shownItems = identifiers.filter { snapshot.indexOfItem($0) != nil }
+            guard !shownItems.isEmpty else { return }
+            var currentSnapshot = reconfiguringKeptItems(in: snapshot)
+            currentSnapshot.reconfigureItems(shownItems)
             dataSource?.apply(currentSnapshot, animatingDifferences: false)
+            updateShownSupplementaryViews()
         }
 
         // MARK: - iOS 15+ Apply Snapshot Using Reload Data
@@ -862,7 +861,72 @@ extension SSCollectionViewPresenter {
         @available(iOS 15.0, *)
         internal func applySnapshotUsingReloadData() {
             guard let snapshot = snapshot else { return }
-            dataSource?.applySnapshotUsingReloadData(snapshot)
+            itemsToReconfigure.removeAll()
+            dataSource?.applySnapshotUsingReloadData(snapshot) { [weak presenter = self.presenter] in
+                guard let presenter else { return }
+                presenter.performPagingSetupIfNeeded()
+            }
+        }
+
+        // MARK: - Supplementary Views
+
+        private func configure(_ view: UICollectionReusableView, with info: ReusableViewInfo, section: Int) {
+            info.apply(to: view)
+            if let actionClosure = info.actionClosure {
+                view.actionClosure = { [weak view] actionName, input in
+                    guard let view = view else { return }
+                    actionClosure(view.sectionIndex ?? section, view, actionName, input)
+                }
+            } else {
+                view.actionClosure = nil
+            }
+            shownSupplementaryInfos.setObject(info, forKey: view)
+        }
+
+        /// Configures the visible headers and footers whose data changed.
+        ///
+        /// A diffable data source does not ask again for the supplementary
+        /// views of a section it considers unchanged.
+        private func updateShownSupplementaryViews() {
+            guard let collectionView = presenter?.collectionView, let snapshot else { return }
+
+            for kind in [UICollectionView.elementKindSectionHeader, UICollectionView.elementKindSectionFooter] {
+                for indexPath in collectionView.indexPathsForVisibleSupplementaryElements(ofKind: kind) {
+                    guard let section = snapshot.sectionIdentifiers[safe: indexPath.section],
+                          let info = kind == UICollectionView.elementKindSectionHeader ? section.header : section.footer,
+                          let view = collectionView.supplementaryView(forElementKind: kind, at: indexPath),
+                          shownSupplementaryInfos.object(forKey: view) !== info
+                    else { continue }
+                    configure(view, with: info, section: indexPath.section)
+                }
+            }
+        }
+
+        // MARK: - Kept Items
+
+        internal func markForReconfigure(_ items: [CellInfo]) {
+            itemsToReconfigure.formUnion(items)
+        }
+
+        /// Returns `target` with the kept items that are shown now and in
+        /// `target` marked for reconfiguring, and forgets them.
+        private func reconfiguringKeptItems(
+            in target: NSDiffableDataSourceSnapshot<SectionInfo, CellInfo>
+        ) -> NSDiffableDataSourceSnapshot<SectionInfo, CellInfo> {
+            guard !itemsToReconfigure.isEmpty, let applied = dataSource?.snapshot() else { return target }
+            let items = itemsToReconfigure.filter {
+                target.indexOfItem($0) != nil && applied.indexOfItem($0) != nil
+            }
+            itemsToReconfigure.removeAll()
+            guard !items.isEmpty else { return target }
+
+            var marked = target
+            if #available(iOS 15.0, *) {
+                marked.reconfigureItems(Array(items))
+            } else {
+                marked.reloadItems(Array(items))
+            }
+            return marked
         }
 
         private func applyViewModel(
@@ -872,8 +936,9 @@ extension SSCollectionViewPresenter {
             var rebuiltSections: [SectionInfo] = []
             for section in snapshot.sectionIdentifiers {
                 var rebuilt = section
-                let items = snapshot.itemIdentifiers(inSection: section)
-                rebuilt.items = items
+                if !section.isCollapsed {
+                    rebuilt.items = snapshot.itemIdentifiers(inSection: section)
+                }
                 rebuiltSections.append(rebuilt)
             }
 
@@ -959,6 +1024,10 @@ extension SSCollectionViewPresenter {
         public var isLooping: Bool
 
         /// Enables infinite scrolling by duplicating content.
+        ///
+        /// - Important: Only supported with the `.traditional` data source.
+        ///   With `.diffable`, an assertion failure is triggered and the
+        ///   flag is reset to `false`; use ``isLooping`` instead.
         public var isInfinitePage: Bool
 
         /// Enables automatic page transitions at regular intervals.

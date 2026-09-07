@@ -658,13 +658,15 @@ collectionView.ss.setPagingEnabled(.init(
 | `isEnabled` | `true` | Enables custom paging (replaces `UIScrollView.isPagingEnabled`) |
 | `isAlignCenter` | `false` | Snaps the current page to the center of the viewport |
 | `isLooping` | `false` | Wraps around when reaching either end |
-| `isInfinitePage` | `false` | Enables infinite scrolling by duplicating content |
+| `isInfinitePage` | `false` | Enables infinite scrolling by duplicating content (`.traditional` data source only) |
 | `isAutoRolling` | `false` | Automatically scrolls at a fixed interval |
 | `autoRollingTimeInterval` | `3.0` | Seconds between auto-scroll transitions |
 
 > **`isInfinitePage` vs `isLooping`:** Both create a wrap-around effect, but they differ in feel. `isInfinitePage` duplicates content to produce seamless, continuous scrolling — ideal for banners where the transition should feel uninterrupted. `isLooping` snaps back to the first page explicitly, which can feel cleaner when the jump is intentional. Choose based on the UX you're after.
 
 > **Requirements (flow layout):** This feature requires a single section with uniformly-sized items. For best results, avoid headers/footers and disable `isPagingEnabled` on the scroll view.
+
+> **Diffable data source:** `isInfinitePage` is not supported with `dataSourceMode: .diffable`, because a diffable snapshot cannot hold the duplicated items. Setting it triggers an assertion failure in debug builds and the flag is turned off. Use `isLooping` for a wrap-around carousel instead; auto-rolling works in both modes.
 
 You can also control paging programmatically:
 
@@ -802,6 +804,26 @@ collectionView.ss.applySnapshot(animated: true)
 ```
 
 > When using diffable mode, call `applySnapshot(animated:)` instead of `reloadData()` to apply changes with optional animations.
+
+#### Keeping cells across rebuilds
+
+A diffable data source compares items by instance, so a view model rebuilt from fresh data would replace every cell. Give items a stable `id:` (and sections an identifier) and the presenter keeps the instances already shown: only inserted, removed and moved items animate, and items whose contents changed are reconfigured in place.
+
+```swift
+// Called again whenever new data arrives
+collectionView.ss.buildViewModel { builder in
+    builder.section("products") {
+        builder.cells(products, cellType: ProductCell.self, id: \.productId)
+    }
+}
+collectionView.ss.applySnapshot(animated: true)
+```
+
+- An item is kept when its identifier and cell type match a shown item. The kept instance takes the new state, `actionClosure` and `indexTitle`, and keeps its selection.
+- A section is kept when its identifier matches a shown section.
+- Items and sections without an identifier are replaced as before. When an identifier appears more than once, only the first one is kept.
+- Because a kept instance takes the new state, an earlier view model you still hold shows the new state for those items too.
+- The traditional data source reloads every cell anyway, so it is not affected.
 
 ---
 

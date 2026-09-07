@@ -33,7 +33,7 @@ extension SSCollectionViewModel {
     public struct SectionInfo: RandomAccessCollection, RangeReplaceableCollection, Hashable, Sendable {
         public typealias ReusableViewInfo = SSCollectionViewModel.ReusableViewInfo
 
-        private let uuid: UUID = UUID()
+        private var uuid: UUID = UUID()
         // MARK: - Core Contents
 
         public var identifier: String?
@@ -125,6 +125,11 @@ extension SSCollectionViewModel {
         public subscript(index: Int) -> CellInfo {
             get { items[index] }
             set { items[index] = newValue }
+        }
+
+        /// Makes this section equal to `other` for diffing.
+        internal mutating func takeIdentity(of other: SectionInfo) {
+            uuid = other.uuid
         }
 
         // MARK: - Hashable

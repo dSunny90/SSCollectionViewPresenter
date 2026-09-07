@@ -72,7 +72,7 @@ extension SSCollectionViewPresenter: UICollectionViewDataSource {
         if let actionClosure = item.actionClosure {
             cell.actionClosure = { [weak cell] actionName, input in
                 guard let cell = cell else { return }
-                actionClosure(indexPath, cell, actionName, input)
+                actionClosure(cell.indexPath ?? indexPath, cell, actionName, input)
             }
         } else {
             cell.actionClosure = nil
@@ -115,7 +115,7 @@ extension SSCollectionViewPresenter: UICollectionViewDataSource {
         if let actionClosure = item.actionClosure {
             view.actionClosure = { [weak view] actionName, input in
                 guard let view = view else { return }
-                actionClosure(indexPath.section, view, actionName, input)
+                actionClosure(view.sectionIndex ?? indexPath.section, view, actionName, input)
             }
         } else {
             view.actionClosure = nil

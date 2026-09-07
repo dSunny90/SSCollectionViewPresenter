@@ -160,6 +160,13 @@ public final class SSCollectionViewPresenter: NSObject {
             pagingConfig.autoRollingTimeInterval = Self.normalizedAutoRollingTimeInterval(
                 pagingConfig.autoRollingTimeInterval
             )
+            if pagingConfig.isInfinitePage,
+               !Self.supportsInfinitePage(dataSourceMode: dataSourceMode) {
+                assertionFailure(
+                    "⚠️ [SSCollectionViewPresenter] isInfinitePage is not supported with the diffable data source. Use isLooping instead."
+                )
+                pagingConfig.isInfinitePage = false
+            }
             guard pagingConfig.isAutoRolling != oldValue.isAutoRolling
                   || pagingConfig.autoRollingTimeInterval != oldValue.autoRollingTimeInterval
             else { return }
@@ -170,6 +177,16 @@ public final class SSCollectionViewPresenter: NSObject {
                 cancelAutoRolling()
             }
         }
+    }
+
+    /// Whether infinite paging can be used with the given data source mode.
+    ///
+    /// Infinite paging lays every item out three times. The traditional data
+    /// source maps the extra index paths back to the same items, but a
+    /// diffable snapshot needs every item to be unique, so it cannot hold
+    /// the copies.
+    internal static func supportsInfinitePage(dataSourceMode: DataSourceMode) -> Bool {
+        dataSourceMode == .traditional
     }
 
     internal var isCustomPagingEnabled: Bool {
@@ -305,7 +322,7 @@ public final class SSCollectionViewPresenter: NSObject {
     // MARK: - Collection View Reference
 
     /// The collection view being managed by this presenter.
-    private weak var collectionView: UICollectionView?
+    private(set) weak var collectionView: UICollectionView?
 
     // MARK: - Paging State
 
@@ -399,6 +416,11 @@ public final class SSCollectionViewPresenter: NSObject {
         isLoadingNextPage = false
         defer { requestFirstPageIfNeeded() }
 
+        var viewModel = viewModel
+        if #available(iOS 13.0, *), dataSourceMode == .diffable, let current = self.viewModel {
+            keepShownInstances(in: &viewModel, from: current)
+        }
+
         guard let collectionView else {
             self.viewModel = viewModel
             return
@@ -415,6 +437,51 @@ public final class SSCollectionViewPresenter: NSObject {
         if isPagingEnabled {
             pageDidAppearBlock?(collectionView, currentPageIndex)
         }
+    }
+
+    /// Swaps items and sections that have the same identifier as shown
+    /// ones for the shown instances, so a diffable data source treats them
+    /// as unchanged and animates only real insertions, removals and moves.
+    ///
+    /// A kept item takes the new state, action closure and index title, and
+    /// is reconfigured on the next apply. Each shown instance is used once.
+    /// A section whose header or footer view type changed is not kept.
+    @available(iOS 13.0, *)
+    private func keepShownInstances(in viewModel: inout SSCollectionViewModel,
+                                    from current: SSCollectionViewModel) {
+        var shownItems: [String: CellInfo] = [:]
+        var shownSections: [String: SectionInfo] = [:]
+        for section in current.sections {
+            if let id = section.identifier { shownSections[id] = section }
+            for item in section.items {
+                if let id = item.identifier { shownItems[id] = item }
+            }
+        }
+        guard !shownItems.isEmpty || !shownSections.isEmpty else { return }
+
+        var changed: [CellInfo] = []
+        for s in viewModel.sections.indices {
+            if let id = viewModel.sections[s].identifier,
+               let shown = shownSections.removeValue(forKey: id),
+               shown.header?.binderType == viewModel.sections[s].header?.binderType,
+               shown.footer?.binderType == viewModel.sections[s].footer?.binderType {
+                viewModel.sections[s].takeIdentity(of: shown)
+            }
+            for i in viewModel.sections[s].items.indices {
+                let item = viewModel.sections[s].items[i]
+                guard let id = item.identifier,
+                      let shown = shownItems.removeValue(forKey: id),
+                      shown !== item,
+                      shown.binderType == item.binderType
+                else { continue }
+                shown.state = item.state
+                shown.actionClosure = item.actionClosure
+                shown.indexTitle = item.indexTitle
+                viewModel.sections[s].items[i] = shown
+                changed.append(shown)
+            }
+        }
+        diffableSupportCore?.markForReconfigure(changed)
     }
 
     // MARK: - Paging Setup
@@ -609,15 +676,16 @@ public final class SSCollectionViewPresenter: NSObject {
     /// Toggles the collapsed state of the specified section and animates
     /// the changes.
     ///
-    /// Updates `isCollapsed` on the section model before calling
-    /// `performBatchUpdates` to keep the data source consistent
-    /// during animation.
+    /// Updates `isCollapsed` on the section model first, then animates the
+    /// change: with `performBatchUpdates` for the traditional data source,
+    /// and by applying the snapshot (which leaves out the items of collapsed
+    /// sections) for the diffable data source.
     ///
     /// - Parameters:
     ///   - section: The index of the section to toggle.
     ///   - completion: A closure called after the animation completes.
-    ///                 Receives `true` if the section is now expanded,
-    ///                 `false` if collapsed.
+    ///                 Receives `true` if the section is now collapsed,
+    ///                 `false` if expanded.
     internal func toggleSection(_ section: Int, completion: @escaping ((Bool) -> Void)) {
         guard let collectionView = collectionView,
               var model = viewModel else { return }
@@ -629,6 +697,15 @@ public final class SSCollectionViewPresenter: NSObject {
 
         model[section].isCollapsed = !wasCollapsed
         self.viewModel = model
+
+        // A diffable data source must be changed through snapshots only:
+        // the new view model already left the collapsed items out of it.
+        if #available(iOS 13.0, *), dataSourceMode == .diffable {
+            diffableSupportCore?.applySnapshot(animated: true) {
+                completion(!wasCollapsed)
+            }
+            return
+        }
 
         collectionView.performBatchUpdates {
             if wasCollapsed {
@@ -983,22 +1060,28 @@ public final class SSCollectionViewPresenter: NSObject {
     }
 
     /// Applies a section snapshot for a specific section.
+    ///
+    /// The section's items in `viewModel` are replaced first, so the view
+    /// model (used by delegate callbacks and later snapshot applies) keeps
+    /// matching what the collection view shows, and new cell types are
+    /// registered before they are dequeued.
     @available(iOS 14.0, *)
     internal func applySectionSnapshot(
         _ items: [CellInfo],
         to section: SectionInfo,
         animated: Bool
     ) {
-        guard dataSourceMode == .diffable else { return }
-        diffableSupportCore?.applySectionSnapshot(items, to: section, animated: animated)
-    }
-
-    /// Returns the current section snapshot for a given section.
-    @available(iOS 14.0, *)
-    internal func sectionSnapshot(
-        for section: SectionInfo
-    ) -> NSDiffableDataSourceSectionSnapshot<CellInfo>? {
-        diffableSupportCore?.sectionSnapshot(for: section)
+        guard dataSourceMode == .diffable,
+              var newViewModel = viewModel,
+              let index = newViewModel.sections.firstIndex(of: section)
+        else { return }
+        newViewModel[index].items = items
+        updateViewModel(newViewModel)
+        // Items may have been swapped for the instances already shown.
+        let updatedSection = viewModel?.sections[safe: index] ?? newViewModel[index]
+        // A collapsed section keeps the new items hidden until it expands.
+        let shownItems = updatedSection.isCollapsed ? [] : updatedSection.items
+        diffableSupportCore?.applySectionSnapshot(shownItems, to: updatedSection, animated: animated)
     }
 
     // MARK: - iOS 15+ Features
