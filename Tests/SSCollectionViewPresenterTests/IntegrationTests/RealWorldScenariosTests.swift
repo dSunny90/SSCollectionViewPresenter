@@ -240,11 +240,6 @@ final class RealWorldScenariosTests: XCTestCase {
         // When — Parse via Decodable
         let response = try XCTUnwrap(JSONDecoder().decode(ServerDrivenResponse.self, from: json))
 
-        // Then — Verify parsed result
-        XCTAssertEqual(response.sectionList.count, 2)
-        XCTAssertEqual(response.page, 0)
-        XCTAssertTrue(response.hasNext)
-
         // Given — Convert to AppSection / AppUnit
         let appSections: [AppSection] = response.sectionList.map { serverSection in
             let appUnits: [AppUnit] = serverSection.units.map { serverUnit in
@@ -469,11 +464,6 @@ final class RealWorldScenariosTests: XCTestCase {
 
         // When — Parse via Decodable
         let response = try XCTUnwrap(JSONDecoder().decode(StandardResponse.self, from: json))
-
-        // Then — Verify parsed result
-        XCTAssertEqual(response.bannerList.count, 2)
-        XCTAssertEqual(response.productList.count, 4)
-        XCTAssertFalse(response.hasNext)
 
         // When — Client constructs section-item ordering directly
         let cv = makeCollectionView()

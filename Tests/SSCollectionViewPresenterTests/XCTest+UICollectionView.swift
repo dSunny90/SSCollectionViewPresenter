@@ -19,6 +19,17 @@ extension XCTest {
         cv.layoutIfNeeded()
     }
 
+    /// Waits until every block already queued on the main queue has run.
+    ///
+    /// The main queue is serial, so once a block enqueued now has run, all
+    /// earlier `DispatchQueue.main.async` work has run too. Unlike a fixed
+    /// sleep, this does not depend on how busy the main thread is.
+    func drainMainQueue(timeout: TimeInterval = 2.0) {
+        let drained = XCTestExpectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        _ = XCTWaiter.wait(for: [drained], timeout: timeout)
+    }
+
     /// Returns all cell layout attributes sorted by section then item.
     func sortedCellAttributes(
         _ cv: UICollectionView,

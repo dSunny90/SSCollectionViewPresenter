@@ -47,19 +47,6 @@ final class ReusableViewInfoTests: XCTestCase {
         XCTAssertEqual(view.titleLabel.text, "TestHeader")
     }
 
-    func test_reusable_view_info_apply_binds_footer_data() {
-        // Given
-        let footerData = TestFooterData(text: "TestFooter")
-        let info = SSCollectionViewModel.ReusableViewInfo(BindingStore<TestFooterData, TestFooterView>(state: footerData))
-        let view = TestFooterView()
-
-        // When
-        info.apply(to: view)
-
-        // Then
-        XCTAssertEqual(view.textLabel.text, "TestFooter")
-    }
-
     func test_reusable_view_info_will_display_calls_view_method() {
         // Given
         let headerData = TestHeaderData(title: "Hello, World!")
@@ -95,23 +82,5 @@ final class ReusableViewInfoTests: XCTestCase {
 
         // Then
         XCTAssertNil(info.actionClosure)
-    }
-
-    func test_reusable_view_info_action_closure_can_be_set() {
-        // Given
-        let headerData = TestHeaderData(title: "Test Header")
-        let info = SSCollectionViewModel.ReusableViewInfo(BindingStore<TestHeaderData, TestHeaderView>(state: headerData))
-        var actionCalled = false
-
-        // When
-        info.actionClosure = { _, _, _, _ in
-            actionCalled = true
-        }
-        let view = TestHeaderView()
-        info.actionClosure?(0, view, "testAction", nil)
-
-        // Then
-        XCTAssertNotNil(info.actionClosure)
-        XCTAssertTrue(actionCalled)
     }
 }

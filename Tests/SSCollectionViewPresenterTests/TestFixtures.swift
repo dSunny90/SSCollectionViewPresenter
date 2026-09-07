@@ -70,6 +70,22 @@ final class TestBannerCell: UICollectionViewCell, SSCollectionViewCellProtocol {
     }
 }
 
+/// A banner cell that refuses highlight, selection and deselection,
+/// used to verify that the cell's decision is forwarded.
+final class RejectingBannerCell: UICollectionViewCell, SSCollectionViewCellProtocol {
+    static func size(with input: TestBanner?, constrainedTo parentSize: CGSize?) -> CGSize? {
+        return CGSize(width: 375, height: 100)
+    }
+
+    var configurer: (RejectingBannerCell, TestBanner) -> Void {
+        { _, _ in }
+    }
+
+    func shouldHighlight(with input: TestBanner?) -> Bool { false }
+    func shouldSelect(with input: TestBanner?) -> Bool { false }
+    func shouldDeselect(with input: TestBanner?) -> Bool { false }
+}
+
 // MARK: - Test Supplementary Views
 
 final class TestHeaderView: UICollectionReusableView, SSCollectionReusableViewProtocol {

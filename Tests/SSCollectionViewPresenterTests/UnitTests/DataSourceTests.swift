@@ -13,48 +13,17 @@ import UIKit
 final class DataSourceTests: XCTestCase {
     // MARK: - numberOfSections / numberOfItemsInSection
 
-    func test_number_of_sections_matches_view_model() {
-        // Given
-        let cv = makeCollectionView()
-        let section1 = SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(23)))
-        let section2 = SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(11)))
-        let viewModel = SSCollectionViewModel(sections: [section1, section2])
-
-        // When
-        cv.ss.setViewModel(with: viewModel)
-        cv.reloadData()
-
-        // Then
-        let sectionCount = cv.dataSource?.numberOfSections?(in: cv)
-        XCTAssertEqual(sectionCount, 2)
-    }
-
-    func test_number_of_items_in_section_matches_cell_count() {
-        // Given
-        let cv = makeCollectionView()
-        let banners = makeSampleBanners(10)
-        let cellInfos = makeCellInfos(from: banners)
-        let section = SSCollectionViewModel.SectionInfo(items: cellInfos)
-        cv.ss.setViewModel(with: SSCollectionViewModel(sections: [section]))
-        cv.reloadData()
-
-        // When
-        let itemCount = cv.dataSource?.collectionView(cv, numberOfItemsInSection: 0)
-
-        // Then
-        XCTAssertEqual(itemCount, 10)
-    }
-
     func test_number_of_items_returns_zero_with_no_view_model() {
         // Given
         let cv = makeCollectionView()
         cv.reloadData()
 
         // When
-        let sectionCount = cv.dataSource?.numberOfSections?(in: cv)
+        let itemCount = cv.dataSource?.collectionView(cv, numberOfItemsInSection: 0)
 
         // Then
-        XCTAssertEqual(sectionCount, 0)
+        XCTAssertEqual(itemCount, 0)
+        XCTAssertEqual(cv.dataSource?.numberOfSections?(in: cv), 0)
     }
 
     func test_number_of_sections_with_multiple_sections() {
@@ -76,24 +45,7 @@ final class DataSourceTests: XCTestCase {
 
     // MARK: - CellForItemAt & Data Binding
 
-    func test_cell_for_item_at_dequeues_correct_cell() {
-        // Given
-        let cv = makeCollectionView()
-        let banners = makeSampleBanners()
-        let cellInfos = makeCellInfos(from: banners)
-        let section = SSCollectionViewModel.SectionInfo(items: cellInfos)
-        cv.ss.setViewModel(with: SSCollectionViewModel(sections: [section]))
-        cv.reloadData()
-
-        // When
-        let indexPath = IndexPath(item: 0, section: 0)
-        let cell = cv.dataSource?.collectionView(cv, cellForItemAt: indexPath)
-
-        // Then
-        XCTAssertTrue(cell is TestBannerCell, "Should dequeue a TestBannerCell")
-    }
-
-    func test_cell_data_binding_applies_to_cell() {
+    func test_cell_data_binding_applies_to_cell() throws {
         // Given
         let cv = makeCollectionView()
         let banners = makeSampleBanners()
@@ -104,10 +56,10 @@ final class DataSourceTests: XCTestCase {
 
         // When
         let indexPath = IndexPath(item: 1, section: 0)
-        guard let cell = cv.dataSource?.collectionView(cv, cellForItemAt: indexPath) as? TestBannerCell else {
-            XCTFail("Failed to dequeue TestBannerCell")
-            return
-        }
+        let cell = try XCTUnwrap(
+            cv.dataSource?.collectionView(cv, cellForItemAt: indexPath) as? TestBannerCell,
+            "Should dequeue a TestBannerCell"
+        )
 
         // Then
         XCTAssertEqual(cell.titleLabel.text, "Banner 1")

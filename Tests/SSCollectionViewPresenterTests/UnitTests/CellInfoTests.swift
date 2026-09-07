@@ -13,13 +13,16 @@ import UIKit
 final class CellInfoTests: XCTestCase {
     // MARK: - CellInfo Stores Data
 
-    func test_cell_info_stores_content_data() {
+    func test_cell_info_stores_content_data() throws {
         // Given
         let banner = TestBanner(id: "523", title: "Hello, World!")
         let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
 
         // Then
         XCTAssertTrue(cellInfo.binderType == TestBannerCell.self)
+        let state = try XCTUnwrap(cellInfo.state as? TestBanner)
+        XCTAssertEqual(state.id, "523")
+        XCTAssertEqual(state.title, "Hello, World!")
     }
 
     func test_cell_info_item_size() {
@@ -60,42 +63,37 @@ final class CellInfoTests: XCTestCase {
         XCTAssertEqual(cell.titleLabel.text, "ApplyTestItem")
     }
 
-    func test_cell_info_should_highlight_returns_true() {
+    func test_cell_info_should_methods_forward_cell_decision() {
         // Given
         let banner = TestBanner(id: "444", title: "TestItem")
-        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
-        let cell = TestBannerCell()
+        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, RejectingBannerCell>(state: banner))
+        let cell = RejectingBannerCell()
 
         // When
         let shouldHighlight = cellInfo.shouldHighlight(to: cell)
-
-        // Then
-        XCTAssertTrue(shouldHighlight)
-    }
-
-    func test_cell_info_should_select_returns_true() {
-        // Given
-        let banner = TestBanner(id: "500", title: "TestItem")
-        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
-        let cell = TestBannerCell()
-
-        // When
         let shouldSelect = cellInfo.shouldSelect(to: cell)
-
-        // Then
-        XCTAssertTrue(shouldSelect)
-    }
-
-    func test_cell_info_should_deselect_returns_true() {
-        // Given
-        let banner = TestBanner(id: "664", title: "TestItem")
-        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
-        let cell = TestBannerCell()
-
-        // When
         let shouldDeselect = cellInfo.shouldDeselect(to: cell)
 
         // Then
+        XCTAssertFalse(shouldHighlight)
+        XCTAssertFalse(shouldSelect)
+        XCTAssertFalse(shouldDeselect)
+    }
+
+    func test_cell_info_should_methods_return_true_for_mismatched_binder() {
+        // Given — the store's binder rejects, but a different cell type is passed
+        let banner = TestBanner(id: "500", title: "TestItem")
+        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, RejectingBannerCell>(state: banner))
+        let otherCell = TestBannerCell()
+
+        // When
+        let shouldHighlight = cellInfo.shouldHighlight(to: otherCell)
+        let shouldSelect = cellInfo.shouldSelect(to: otherCell)
+        let shouldDeselect = cellInfo.shouldDeselect(to: otherCell)
+
+        // Then
+        XCTAssertTrue(shouldHighlight)
+        XCTAssertTrue(shouldSelect)
         XCTAssertTrue(shouldDeselect)
     }
 
@@ -194,25 +192,6 @@ final class CellInfoTests: XCTestCase {
         XCTAssertNil(cellInfo.actionClosure)
     }
 
-    func test_cell_info_action_closure_can_be_set() {
-        // Given
-        let banner = TestBanner(id: "815", title: "TestItem")
-        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
-        var actionCalled = false
-
-        // When
-        cellInfo.actionClosure = { _, _, _, _ in
-            actionCalled = true
-        }
-        let cell = TestBannerCell()
-        let indexPath = IndexPath(item: 0, section: 0)
-        cellInfo.actionClosure?(indexPath, cell, "testAction", nil)
-
-        // Then
-        XCTAssertNotNil(cellInfo.actionClosure)
-        XCTAssertTrue(actionCalled)
-    }
-
     // MARK: - CellInfo Selection State
 
     func test_cell_info_initial_selection_state() {
@@ -236,30 +215,6 @@ final class CellInfoTests: XCTestCase {
         XCTAssertNil(cellInfo.indexTitle, "indexTitle should be nil by default")
     }
 
-    func test_cell_info_index_title_can_be_set() {
-        // Given
-        let banner = TestBanner(id: "225", title: "TestItem")
-        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
-
-        // When
-        cellInfo.indexTitle = "A"
-
-        // Then
-        XCTAssertEqual(cellInfo.indexTitle, "A")
-    }
-
-    func test_cell_info_index_title_empty_string() {
-        // Given
-        let banner = TestBanner(id: "337", title: "TestItem")
-        let cellInfo = SSCollectionViewModel.CellInfo(BindingStore<TestBanner, TestBannerCell>(state: banner))
-
-        // When
-        cellInfo.indexTitle = ""
-
-        // Then
-        XCTAssertEqual(cellInfo.indexTitle, "")
-    }
-
     // MARK: - UICollectionViewCell.indexPath
 
     func test_cell_index_path_returns_nil_when_not_in_collection_view() {
@@ -281,29 +236,6 @@ final class CellInfoTests: XCTestCase {
         cv.layoutIfNeeded()
 
         let expectedIndexPath = IndexPath(item: 3, section: 0)
-
-        // When
-        guard let cell = cv.cellForItem(at: expectedIndexPath) as? TestBannerCell else {
-            XCTFail("Could not get cell at index path")
-            return
-        }
-        let cellIndexPath = cell.indexPath
-
-        // Then
-        XCTAssertEqual(cellIndexPath, expectedIndexPath)
-    }
-
-    func test_cell_index_path_works_with_multiple_sections() {
-        // Given
-        let cv = makeCollectionView()
-        _ = cv.ss.buildViewModel { builder in
-            builder.section { builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self) }
-            builder.section { builder.cells(makeSampleBanners(7), cellType: TestBannerCell.self) }
-        }
-        cv.reloadData()
-        cv.layoutIfNeeded()
-
-        let expectedIndexPath = IndexPath(item: 2, section: 1) // visible without scrolling
 
         // When
         guard let cell = cv.cellForItem(at: expectedIndexPath) as? TestBannerCell else {

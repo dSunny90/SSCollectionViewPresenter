@@ -21,12 +21,15 @@ final class SetupAndViewModelTests: XCTestCase {
         XCTAssertNotNil(cv.presenter, "Presenter should be attached after setupPresenter()")
     }
 
-    func test_setup_presenter_with_flow_layout() {
-        // Given
-        let cv = makeCollectionView(layoutKind: .flow)
+    func test_setup_presenter_with_flow_layout_replaces_non_flow_layout() {
+        // Given — a collection view that starts with a non-flow layout
+        let layout = UICollectionViewCompositionalLayout { _, _ in nil }
+        let cv = UICollectionView(frame: CGRect(x: 0, y: 0, width: 375, height: 667), collectionViewLayout: layout)
+
+        // When
+        cv.ss.setupPresenter(layoutKind: .flow)
 
         // Then
-        XCTAssertNotNil(cv.presenter)
         XCTAssertTrue(cv.collectionViewLayout is UICollectionViewFlowLayout)
     }
 
@@ -283,19 +286,38 @@ final class SetupAndViewModelTests: XCTestCase {
 
     // MARK: - Scroll Delegate Proxy
 
-    func test_set_scroll_view_delegate_proxy() {
+    func test_scroll_view_delegate_proxy_receives_forwarded_events() throws {
         // Given
         let cv = makeCollectionView()
+        let presenter = try XCTUnwrap(cv.presenter)
         let proxy = MockScrollViewDelegate()
+        proxy.shouldScrollToTop = false
+        XCTAssertTrue(presenter.scrollViewShouldScrollToTop(cv),
+                      "Without a proxy, scroll-to-top should default to true")
 
         // When
         cv.ss.setScrollViewDelegateProxy(proxy)
+        presenter.scrollViewDidScroll(cv)
 
         // Then
-        XCTAssertTrue(cv.presenter?.scrollViewDelegateProxy === proxy)
+        XCTAssertEqual(proxy.didScrollCount, 1)
+        XCTAssertFalse(presenter.scrollViewShouldScrollToTop(cv),
+                       "The proxy's return value should be forwarded")
     }
 }
 
 // MARK: - Mock
 
-private class MockScrollViewDelegate: NSObject, UIScrollViewDelegate {}
+@MainActor
+private final class MockScrollViewDelegate: NSObject, UIScrollViewDelegate {
+    var didScrollCount = 0
+    var shouldScrollToTop = true
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        didScrollCount += 1
+    }
+
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        shouldScrollToTop
+    }
+}

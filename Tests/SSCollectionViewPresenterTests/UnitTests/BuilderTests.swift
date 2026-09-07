@@ -29,6 +29,7 @@ final class BuilderTests: XCTestCase {
         XCTAssertEqual(result.count, 1, "Should have 1 section")
         XCTAssertEqual(result[0].count, 7, "Section should have 7 items")
         XCTAssertEqual(result[0].identifier, "TestSection")
+        XCTAssertFalse(result.hasPageData, "buildViewModel should not use pageMap")
     }
 
     func test_build_view_model_with_multiple_sections() {
@@ -206,23 +207,6 @@ final class BuilderTests: XCTestCase {
         XCTAssertEqual(model[1].identifier, "AdBannerList")
     }
 
-    func test_build_view_model_has_no_page_data() {
-        // Given
-        let cv = makeCollectionView()
-
-        // When
-        let result = cv.ss.buildViewModel { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(10), cellType: TestBannerCell.self)
-            }
-        }
-
-        // Then
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result[0].count, 10)
-        XCTAssertFalse(result.hasPageData, "buildViewModel should not use pageMap")
-    }
-
     func test_builder_cell_actionClosure_is_called() {
         // Given
         let cv = makeCollectionView()
@@ -322,6 +306,7 @@ final class BuilderTests: XCTestCase {
         XCTAssertEqual(extended[0].count, 11, "Should have 4 + 7 = 11 items")
         XCTAssertEqual(extended.page, 1)
         XCTAssertFalse(extended.hasNext)
+        XCTAssertFalse(extended.hasPageData, "extendViewModel should not use pageMap")
     }
 
     func test_extend_view_model_adds_new_section() {
@@ -365,28 +350,6 @@ final class BuilderTests: XCTestCase {
         XCTAssertEqual(result[0].identifier, "TimeDeal")
     }
 
-    func test_extend_view_model_has_no_page_data() {
-        // Given
-        let cv = makeCollectionView()
-        _ = cv.ss.buildViewModel { builder in
-            builder.section("ProductList") {
-                builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self)
-            }
-        }
-
-        // When
-        let result = cv.ss.extendViewModel(page: 1, hasNext: false) { builder in
-            builder.section("ProductList") {
-                builder.cells(makeSampleBanners(7), cellType: TestBannerCell.self)
-            }
-        }
-
-        // Then
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result[0].count, 11)
-        XCTAssertFalse(result.hasPageData, "extendViewModel should not use pageMap")
-    }
-
     func test_extend_view_model_replaces_header_and_footer() {
         // Given
         let cv = makeCollectionView()
@@ -408,8 +371,10 @@ final class BuilderTests: XCTestCase {
 
         // Then
         XCTAssertEqual(result[0].count, 5, "3 + 2 items")
-        XCTAssertNotNil(result[0].headerInfo())
-        XCTAssertNotNil(result[0].footerInfo())
+        let header = result[0].headerInfo()?.state as? TestHeaderData
+        let footer = result[0].footerInfo()?.state as? TestFooterData
+        XCTAssertEqual(header?.title, "NewHeader", "Header should be replaced by the extending section's header")
+        XCTAssertEqual(footer?.text, "NewFooter", "Footer should be taken from the extending section")
     }
 
     // MARK: - Builder sections() API (Server-Driven)

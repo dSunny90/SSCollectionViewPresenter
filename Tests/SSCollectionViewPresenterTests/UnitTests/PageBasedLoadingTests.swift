@@ -206,21 +206,35 @@ final class PageBasedLoadingTests: XCTestCase {
         let header0 = SSCollectionViewModel.ReusableViewInfo(
             BindingStore<TestHeaderData, TestHeaderView>(state: TestHeaderData(title: "Page0Header"))
         )
+        let footer0 = SSCollectionViewModel.ReusableViewInfo(
+            BindingStore<TestFooterData, TestFooterView>(state: TestFooterData(text: "Page0Footer"))
+        )
         let header1 = SSCollectionViewModel.ReusableViewInfo(
             BindingStore<TestHeaderData, TestHeaderView>(state: TestHeaderData(title: "Page1Header"))
         )
+        let footer1 = SSCollectionViewModel.ReusableViewInfo(
+            BindingStore<TestFooterData, TestFooterView>(state: TestFooterData(text: "Page1Footer"))
+        )
 
-        // When
+        // When — page 1 overrides header/footer, page 2 has none and must not clear them
         vm.setPage(0, sections: [
-            SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(2)), header: header0, identifier: "products")
+            SSCollectionViewModel.SectionInfo(
+                items: makeCellInfos(from: makeSampleBanners(2)), header: header0, footer: footer0, identifier: "products"
+            )
         ])
         vm.setPage(1, sections: [
-            SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(3)), header: header1, identifier: "products")
+            SSCollectionViewModel.SectionInfo(
+                items: makeCellInfos(from: makeSampleBanners(3)), header: header1, footer: footer1, identifier: "products"
+            )
+        ])
+        vm.setPage(2, sections: [
+            SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(1)), identifier: "products")
         ])
 
         // Then
-        XCTAssertNotNil(vm[0].headerInfo(), "Header should exist")
-        XCTAssertEqual(vm[0].count, 5)
+        XCTAssertEqual(vm[0].count, 6)
+        XCTAssertEqual((vm[0].headerInfo()?.state as? TestHeaderData)?.title, "Page1Header")
+        XCTAssertEqual((vm[0].footerInfo()?.state as? TestFooterData)?.text, "Page1Footer")
     }
 
     func test_set_page_updates_page_property() {
@@ -295,21 +309,26 @@ final class PageBasedLoadingTests: XCTestCase {
         XCTAssertFalse(result.hasNext)
     }
 
-    func test_reset_pages_via_presenter() {
+    func test_reset_pages_via_presenter() throws {
         // Given
         let cv = makeCollectionView()
         _ = cv.ss.loadPage(0, hasNext: true) { builder in
-            builder.section { builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self) }
+            builder.section("ProductList") { builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self) }
+        }
+        _ = cv.ss.loadPage(1, hasNext: true) { builder in
+            builder.section("ProductList") { builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self) }
         }
 
         // When
-        cv.ss.setViewModel(with: SSCollectionViewModel())
+        cv.ss.resetViewModel()
 
         // Then
-        let vm = cv.ss.getViewModel()
-        XCTAssertNotNil(vm)
-        XCTAssertTrue(vm?.isEmpty ?? false)
-        XCTAssertFalse(vm?.hasPageData ?? true)
+        let vm = try XCTUnwrap(cv.ss.getViewModel())
+        XCTAssertTrue(vm.isEmpty)
+        XCTAssertFalse(vm.hasPageData)
+        XCTAssertEqual(vm.pageCount, 0)
+        XCTAssertEqual(vm.page, 0)
+        XCTAssertFalse(vm.hasNext)
     }
 
     func test_remove_page_via_presenter() {

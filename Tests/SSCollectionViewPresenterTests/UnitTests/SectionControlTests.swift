@@ -92,9 +92,12 @@ final class SectionControlTests: XCTestCase {
         XCTAssertEqual(cv.ss.getViewModel()?[0].isCollapsed, false)
 
         // When
+        let completed = expectation(description: "toggleSection completion")
         cv.ss.toggleSection(0) { collapsed in
             // Then
+            XCTAssertTrue(collapsed)
             XCTAssertEqual(cv.ss.getViewModel()?[0].isCollapsed, true)
+            XCTAssertEqual(cv.numberOfItems(inSection: 0), 0)
 
             let title = collapsed ? "collapsed" : "expanded"
 
@@ -103,19 +106,23 @@ final class SectionControlTests: XCTestCase {
 
             let aHeader = cv.supplementaryView(forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: 0)) as? TestHeaderView
             XCTAssertEqual(aHeader?.ss.state()?.title, title)
+            completed.fulfill()
         }
+        wait(for: [completed], timeout: 2.0)
     }
 
-    func test_toggleSection_in_action_closure_and_reconfigure_header() {
+    func test_toggleSection_in_action_closure_and_reconfigure_header() throws {
         // Given
         let cv = makeCollectionView()
         cv.ss.setupPresenter()
+        let completed = expectation(description: "toggleSection completion")
 
         _ = cv.ss.buildViewModel { builder in
             builder.section {
                 builder.header(TestHeaderData(title: "expanded"), viewType: TestHeaderView.self) { section, _, _, _ in
                     cv.ss.toggleSection(0) { collapsed in
                         // Then
+                        XCTAssertTrue(collapsed)
                         XCTAssertEqual(cv.ss.getViewModel()?[0].isCollapsed, true)
 
                         let title = collapsed ? "collapsed" : "expanded"
@@ -125,6 +132,7 @@ final class SectionControlTests: XCTestCase {
 
                         let aHeader = cv.supplementaryView(forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: 0)) as? TestHeaderView
                         XCTAssertEqual(aHeader?.ss.state()?.title, title)
+                        completed.fulfill()
                     }
                 }
                 builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self)
@@ -138,9 +146,11 @@ final class SectionControlTests: XCTestCase {
         XCTAssertEqual(cv.ss.getViewModel()?[0].isCollapsed, false)
 
         // When
-        let header = cv.supplementaryView(forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: 0)) as? TestHeaderView
-        header?.actionClosure?("toggle", nil)
+        let header = try XCTUnwrap(cv.supplementaryView(forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: 0)) as? TestHeaderView)
+        let actionClosure = try XCTUnwrap(header.actionClosure, "Presenter should install the header action closure")
+        actionClosure("toggle", nil)
 
-        // Then - toggleSection in completion closure
+        // Then — assertions run in the toggleSection completion
+        wait(for: [completed], timeout: 2.0)
     }
 }

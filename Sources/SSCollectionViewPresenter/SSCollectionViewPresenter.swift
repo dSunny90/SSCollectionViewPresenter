@@ -194,20 +194,11 @@ public final class SSCollectionViewPresenter: NSObject {
         set { pagingConfig.isEnabled = newValue }
     }
 
-    internal var isAlignCenter: Bool {
-        get { pagingConfig.isAlignCenter }
-        set { pagingConfig.isAlignCenter = newValue }
-    }
+    internal var isAlignCenter: Bool { pagingConfig.isAlignCenter }
 
-    internal var isLooping: Bool {
-        get { pagingConfig.isLooping }
-        set { pagingConfig.isLooping = newValue }
-    }
+    internal var isLooping: Bool { pagingConfig.isLooping }
 
-    internal var isInfinitePage: Bool {
-        get { pagingConfig.isInfinitePage }
-        set { pagingConfig.isInfinitePage = newValue }
-    }
+    internal var isInfinitePage: Bool { pagingConfig.isInfinitePage }
 
     internal var isAutoRolling: Bool {
         get { pagingConfig.isAutoRolling }

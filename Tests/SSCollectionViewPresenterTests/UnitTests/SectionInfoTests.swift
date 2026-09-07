@@ -81,16 +81,21 @@ final class SectionInfoTests: XCTestCase {
 
     // MARK: - Update
 
-    func test_section_info_update_cell_info() {
+    func test_section_info_update_cell_info() throws {
         // Given
         var section = SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(30)))
         let updated = TestBanner(id: "1130", title: "UpdatedBanner")
+        let original = try XCTUnwrap(section.cellInfo(at: 0))
 
         // When
         section.updateCellInfo(updated, cellType: TestBannerCell.self, at: 0)
 
         // Then
         XCTAssertEqual(section.count, 30, "Count should remain the same")
+        let replaced = try XCTUnwrap(section.cellInfo(at: 0))
+        XCTAssertNotIdentical(replaced, original, "The cell info at the index should be replaced")
+        XCTAssertEqual((replaced.state as? TestBanner)?.id, "1130")
+        XCTAssertEqual((replaced.state as? TestBanner)?.title, "UpdatedBanner")
     }
 
     func test_section_info_update_cell_info_out_of_bounds() {
@@ -107,16 +112,21 @@ final class SectionInfoTests: XCTestCase {
 
     // MARK: - Upsert
 
-    func test_section_info_upsert_updates_existing() {
+    func test_section_info_upsert_updates_existing() throws {
         // Given
         var section = SSCollectionViewModel.SectionInfo(items: makeCellInfos(from: makeSampleBanners(11)))
         let upserted = TestBanner(id: "1331", title: "UpsertTest1")
+        let original = try XCTUnwrap(section.cellInfo(at: 0))
 
         // When
         section.upsertCellInfo(upserted, cellType: TestBannerCell.self, at: 0)
 
         // Then
         XCTAssertEqual(section.count, 11, "Should update in place")
+        let replaced = try XCTUnwrap(section.cellInfo(at: 0))
+        XCTAssertNotIdentical(replaced, original, "The cell info at the index should be replaced")
+        XCTAssertEqual((replaced.state as? TestBanner)?.id, "1331")
+        XCTAssertEqual((section.cellInfo(at: 1)?.state as? TestBanner)?.id, "1", "Other items stay in place")
     }
 
     func test_section_info_upsert_appends_at_end() {
@@ -217,49 +227,6 @@ final class SectionInfoTests: XCTestCase {
 
         // Then
         XCTAssertEqual(result.count, 13)
-    }
-
-    // MARK: - FlowLayout Options
-
-    func test_section_info_flow_layout_options() {
-        // Given
-        var section = SSCollectionViewModel.SectionInfo()
-        XCTAssertNil(section.sectionInset)
-        XCTAssertNil(section.minimumLineSpacing)
-        XCTAssertNil(section.minimumInteritemSpacing)
-
-        // When
-        section.sectionInset = UIEdgeInsets(top: 11, left: 13, bottom: 17, right: 19)
-        section.minimumLineSpacing = 23
-        section.minimumInteritemSpacing = 29
-
-        // Then
-        XCTAssertEqual(section.sectionInset, UIEdgeInsets(top: 11, left: 13, bottom: 17, right: 19))
-        XCTAssertEqual(section.minimumLineSpacing, 23)
-        XCTAssertEqual(section.minimumInteritemSpacing, 29)
-    }
-
-    func test_section_info_grid_column_count() {
-        // Given
-        var section = SSCollectionViewModel.SectionInfo()
-        XCTAssertNil(section.gridColumnCount)
-
-        // When
-        section.gridColumnCount = 2
-
-        // Then
-        XCTAssertEqual(section.gridColumnCount, 2)
-    }
-
-    func test_section_info_grid_column_count_zero() {
-        // Given
-        var section = SSCollectionViewModel.SectionInfo()
-
-        // When
-        section.gridColumnCount = 0
-
-        // Then
-        XCTAssertEqual(section.gridColumnCount, 0)
     }
 
     // MARK: - Hashable

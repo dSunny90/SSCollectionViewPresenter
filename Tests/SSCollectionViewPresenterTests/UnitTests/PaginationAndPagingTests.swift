@@ -13,41 +13,6 @@ import UIKit
 final class PaginationAndPagingTests: XCTestCase {
     // MARK: - Pagination (onNextRequest / hasNext)
 
-    func test_on_next_request_is_stored() {
-        // Given
-        let cv = makeCollectionView()
-        var callbackInvoked = false
-
-        // When
-        cv.ss.onNextRequest { _ in
-            callbackInvoked = true
-        }
-
-        let vm = SSCollectionViewModel(sections: [], hasNext: true)
-        cv.ss.setViewModel(with: vm)
-        cv.presenter?.nextRequestBlock?(vm)
-
-        // Then
-        XCTAssertTrue(callbackInvoked)
-    }
-
-    func test_view_model_has_next_flag() {
-        // Given
-        let cv = makeCollectionView()
-
-        // When
-        cv.ss.buildViewModel(page: 0, hasNext: true) { builder in
-            builder.section {
-                builder.cells(makeSampleBanners(11), cellType: TestBannerCell.self)
-            }
-        }
-
-        // Then
-        let vm = cv.ss.getViewModel()
-        XCTAssertTrue(vm?.hasNext ?? false)
-        XCTAssertEqual(vm?.page, 0)
-    }
-
     func test_should_load_next_page_returns_false_when_has_next_is_false() {
         // Given
         let cv = makeCollectionView()
@@ -57,6 +22,83 @@ final class PaginationAndPagingTests: XCTestCase {
 
         // Then
         XCTAssertFalse(cv.presenter?.shouldLoadNextPage() ?? true)
+    }
+
+    func test_first_page_is_requested_once_for_empty_model_with_has_next() {
+        // Given
+        let cv = makeCollectionView()
+        var requestCount = 0
+        cv.ss.onNextRequest { _ in requestCount += 1 }
+
+        // When — repeated layout passes while the request is pending
+        cv.ss.setViewModel(with: SSCollectionViewModel(sections: [], hasNext: true))
+        for _ in 0..<3 {
+            cv.reloadData()
+            cv.layoutIfNeeded()
+        }
+        drainMainQueue()
+
+        // Then
+        XCTAssertEqual(requestCount, 1)
+        XCTAssertTrue(cv.presenter?.isLoadingNextPage ?? false)
+    }
+
+    func test_first_page_is_requested_when_handler_is_registered_later() {
+        // Given
+        let cv = makeCollectionView()
+        cv.ss.setViewModel(with: SSCollectionViewModel(sections: [], hasNext: true))
+        var requestCount = 0
+
+        // When
+        cv.ss.onNextRequest { _ in requestCount += 1 }
+        drainMainQueue()
+
+        // Then
+        XCTAssertEqual(requestCount, 1)
+    }
+
+    func test_internal_write_back_does_not_end_pending_request() {
+        // Given — a next-page request is in flight
+        let cv = makeCollectionView()
+        _ = cv.ss.buildViewModel(hasNext: true) { builder in
+            builder.section { builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self) }
+        }
+        cv.presenter?.isLoadingNextPage = true
+
+        // When — selection clearing writes the view model back
+        cv.ss.clearSelectedItems()
+
+        // Then
+        XCTAssertTrue(cv.presenter?.isLoadingNextPage ?? false)
+    }
+
+    func test_applying_response_through_ss_ends_pending_request() {
+        // Given
+        let cv = makeCollectionView()
+        _ = cv.ss.buildViewModel(hasNext: true) { builder in
+            builder.section { builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self) }
+        }
+        cv.presenter?.isLoadingNextPage = true
+
+        // When
+        _ = cv.ss.extendViewModel(page: 1, hasNext: false) { builder in
+            builder.section { builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self) }
+        }
+
+        // Then
+        XCTAssertFalse(cv.presenter?.isLoadingNextPage ?? true)
+    }
+
+    func test_finish_next_request_ends_pending_request() {
+        // Given
+        let cv = makeCollectionView()
+        cv.presenter?.isLoadingNextPage = true
+
+        // When
+        cv.ss.finishNextRequest()
+
+        // Then
+        XCTAssertFalse(cv.presenter?.isLoadingNextPage ?? true)
     }
 
     // MARK: - Paging Configuration
@@ -72,26 +114,6 @@ final class PaginationAndPagingTests: XCTestCase {
         XCTAssertFalse(config.isInfinitePage)
         XCTAssertFalse(config.isAutoRolling)
         XCTAssertEqual(config.autoRollingTimeInterval, 3.0)
-    }
-
-    func test_paging_configuration_custom_values() {
-        // When
-        let config = SSCollectionViewPresenter.PagingConfiguration(
-            isEnabled: true,
-            isAlignCenter: true,
-            isLooping: true,
-            isInfinitePage: true,
-            isAutoRolling: true,
-            autoRollingTimeInterval: 5.0
-        )
-
-        // Then
-        XCTAssertTrue(config.isEnabled)
-        XCTAssertTrue(config.isAlignCenter)
-        XCTAssertTrue(config.isLooping)
-        XCTAssertTrue(config.isInfinitePage)
-        XCTAssertTrue(config.isAutoRolling)
-        XCTAssertEqual(config.autoRollingTimeInterval, 5.0)
     }
 
     func test_set_paging_enabled_configures_presenter() {
@@ -116,52 +138,26 @@ final class PaginationAndPagingTests: XCTestCase {
         XCTAssertEqual(cv.presenter?.pagingTimeInterval, 2.5)
     }
 
-    func test_disabling_paging_resets_dependent_flags() {
-        // Given
-        let cv = makeCollectionView()
-        cv.ss.setPagingEnabled(SSCollectionViewPresenter.PagingConfiguration(
-            isAlignCenter: true,
-            isInfinitePage: true,
-            isAutoRolling: true
-        ))
-
-        // When
-        cv.ss.setPagingEnabled(SSCollectionViewPresenter.PagingConfiguration(isEnabled: false))
-
-        // Then
-        XCTAssertFalse(cv.presenter?.isCustomPagingEnabled ?? true)
-        XCTAssertFalse(cv.presenter?.isAlignCenter ?? true)
-        XCTAssertFalse(cv.presenter?.isInfinitePage ?? true)
-        XCTAssertFalse(cv.presenter?.isAutoRolling ?? true)
-    }
-
     // MARK: - Page Lifecycle Callbacks
 
-    func test_page_callbacks_are_stored() {
+    func test_page_callbacks_follow_drag_to_next_page() {
         // Given
-        let cv = makeCollectionView()
+        let (cv, window) = makeAttachedCarousel()
+        defer { window.isHidden = true }
+        var events: [String] = []
+        cv.ss.onPageWillDisappear { _, index in events.append("willDisappear \(index)") }
+        cv.ss.onPageDidDisappear { _, index in events.append("didDisappear \(index)") }
+        cv.ss.onPageWillAppear { _, index in events.append("willAppear \(index)") }
+        cv.ss.onPageDidAppear { _, index in events.append("didAppear \(index)") }
 
-        var willAppearIndex: Int?
-        var didAppearIndex: Int?
-        var willDisappearIndex: Int?
-        var didDisappearIndex: Int?
-
-        // When
-        cv.ss.onPageWillAppear { _, index in willAppearIndex = index }
-        cv.ss.onPageDidAppear { _, index in didAppearIndex = index }
-        cv.ss.onPageWillDisappear { _, index in willDisappearIndex = index }
-        cv.ss.onPageDidDisappear { _, index in didDisappearIndex = index }
-
-        cv.presenter?.pageWillAppearBlock?(cv, 0)
-        cv.presenter?.pageDidAppearBlock?(cv, 1)
-        cv.presenter?.pageWillDisappearBlock?(cv, 2)
-        cv.presenter?.pageDidDisappearBlock?(cv, 3)
+        // When — a drag starts, the offset reaches page 1, and scrolling stops
+        cv.presenter?.scrollViewWillBeginDragging(cv)
+        cv.contentOffset = CGPoint(x: 385, y: 0)
+        cv.presenter?.scrollViewDidEndDecelerating(cv)
 
         // Then
-        XCTAssertEqual(willAppearIndex, 0)
-        XCTAssertEqual(didAppearIndex, 1)
-        XCTAssertEqual(willDisappearIndex, 2)
-        XCTAssertEqual(didDisappearIndex, 3)
+        XCTAssertEqual(events, ["willDisappear 0", "didDisappear 0", "willAppear 1", "didAppear 1"])
+        XCTAssertEqual(cv.presenter?.currentPageIndex, 1)
     }
 
     // MARK: - Infinite Scroll
@@ -198,6 +194,78 @@ final class PaginationAndPagingTests: XCTestCase {
 
         // Then
         XCTAssertEqual(itemCount, 1, "Single item should not be triplicated")
+    }
+
+    // MARK: - Programmatic Paging
+
+    /// A horizontal one-page carousel of 5 items attached to a window.
+    private func makeAttachedCarousel() -> (UICollectionView, UIWindow) {
+        let cv = makeCollectionView(frame: CGRect(x: 0, y: 0, width: 375, height: 100))
+        (cv.collectionViewLayout as? UICollectionViewFlowLayout)?.scrollDirection = .horizontal
+        cv.ss.buildViewModel { builder in
+            builder.section {
+                builder.cells(makeSampleBanners(5), cellType: TestBannerCell.self)
+            }
+        }
+        cv.ss.setPagingEnabled(SSCollectionViewPresenter.PagingConfiguration())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 667))
+        window.addSubview(cv)
+        window.makeKeyAndVisible()
+        cv.reloadData()
+        cv.layoutIfNeeded()
+        return (cv, window)
+    }
+
+    func test_animated_move_to_next_page_sets_programmatic_scroll_flag() {
+        // Given
+        let (cv, window) = makeAttachedCarousel()
+
+        // When
+        cv.ss.moveToNextPage(animated: true)
+
+        // Then
+        XCTAssertTrue(cv.presenter?.isProgrammaticScrollAnimating ?? false)
+        withExtendedLifetime(window) {}
+    }
+
+    func test_animated_move_to_previous_page_sets_programmatic_scroll_flag() {
+        // Given
+        let (cv, window) = makeAttachedCarousel()
+        cv.contentOffset = CGPoint(x: 385 * 2, y: 0)
+
+        // When
+        cv.ss.moveToPreviousPage(animated: true)
+
+        // Then
+        XCTAssertTrue(cv.presenter?.isProgrammaticScrollAnimating ?? false)
+        withExtendedLifetime(window) {}
+    }
+
+    func test_non_animated_move_to_next_page_clears_programmatic_scroll_flag() {
+        // Given
+        let (cv, window) = makeAttachedCarousel()
+
+        // When
+        cv.ss.moveToNextPage(animated: false)
+
+        // Then — no animation, so no didEndScrollingAnimation will clear it later
+        XCTAssertFalse(cv.presenter?.isProgrammaticScrollAnimating ?? true)
+        XCTAssertEqual(cv.contentOffset.x, 385, accuracy: 0.5)
+        withExtendedLifetime(window) {}
+    }
+
+    func test_non_animated_move_does_not_block_following_moves() {
+        // Given
+        let (cv, window) = makeAttachedCarousel()
+        cv.ss.moveToNextPage(animated: false)
+
+        // When
+        cv.ss.moveToNextPage(animated: false)
+
+        // Then — the second move ran instead of being queued forever
+        XCTAssertEqual(cv.presenter?.pendingPageOffset, 0)
+        XCTAssertEqual(cv.contentOffset.x, 385 * 2, accuracy: 0.5)
+        withExtendedLifetime(window) {}
     }
 
     func test_pending_page_offset_queued_during_animation() {

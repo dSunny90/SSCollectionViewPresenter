@@ -135,6 +135,42 @@ final class ItemOperationsTests: XCTestCase {
         XCTAssertEqual(cv.ss.getViewModel()?.count, 0, "Should remain empty")
     }
 
+    func test_append_items_to_last_section() throws {
+        // Given
+        let cv = makeCollectionView()
+        _ = cv.ss.buildViewModel { builder in
+            builder.section { builder.cells(makeSampleBanners(2), cellType: TestBannerCell.self) }
+            builder.section { builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self) }
+        }
+        let newItems = makeCellInfos(from: [
+            TestBanner(id: "a", title: "Appended A"),
+            TestBanner(id: "b", title: "Appended B")
+        ])
+
+        // When
+        cv.ss.appendItemsToLastSection(contentsOf: newItems)
+
+        // Then
+        let viewModel = try XCTUnwrap(cv.ss.getViewModel())
+        XCTAssertEqual(viewModel.count, 2, "No section should be added")
+        XCTAssertEqual(bannerIDs(in: viewModel[0]), ["0", "1"], "Section 0 unchanged")
+        XCTAssertEqual(bannerIDs(in: viewModel[1]), ["0", "1", "2", "a", "b"],
+                       "Items should be appended, in order, to the end of the last section")
+    }
+
+    func test_append_items_to_last_section_with_empty_view_model_is_no_op() {
+        // Given
+        let cv = makeCollectionView()
+        cv.ss.setViewModel(with: SSCollectionViewModel(sections: []))
+        let newItems = makeCellInfos(from: makeSampleBanners(3))
+
+        // When
+        cv.ss.appendItemsToLastSection(contentsOf: newItems)
+
+        // Then
+        XCTAssertEqual(cv.ss.getViewModel()?.count, 0, "Should remain empty")
+    }
+
     // MARK: - Insert Item
 
     func test_insert_item() {
@@ -287,6 +323,9 @@ final class ItemOperationsTests: XCTestCase {
 
         // Then
         XCTAssertEqual(cv.ss.getViewModel()?[0].count, 8, "Count should remain the same")
+        XCTAssertIdentical(cv.ss.item(at: IndexPath(item: 1, section: 0)), updated)
+        XCTAssertEqual((cv.ss.item(at: IndexPath(item: 0, section: 0))?.state as? TestBanner)?.id, "0")
+        XCTAssertEqual((cv.ss.item(at: IndexPath(item: 2, section: 0))?.state as? TestBanner)?.id, "2")
     }
 
     func test_replace_item_by_section_identifier() {
@@ -302,6 +341,8 @@ final class ItemOperationsTests: XCTestCase {
 
         // Then
         XCTAssertEqual(cv.ss.getViewModel()?[0].count, 9, "Count should remain the same")
+        XCTAssertIdentical(cv.ss.item(atRow: 0, sectionIdentifier: "Game"), updated)
+        XCTAssertEqual((cv.ss.item(atRow: 1, sectionIdentifier: "Game")?.state as? TestBanner)?.id, "1")
     }
 
     func test_replace_item_by_identifier_not_found_is_no_op() {
@@ -461,8 +502,9 @@ final class ItemOperationsTests: XCTestCase {
         // When — move item 0 -> 3
         cv.ss.moveItem(from: IndexPath(item: 0, section: 0), to: IndexPath(item: 3, section: 0))
 
-        // Then — count unchanged
-        XCTAssertEqual(cv.ss.getViewModel()?[0].count, 5)
+        // Then
+        let ids = cv.ss.getViewModel()?[0].map { ($0.state as? TestBanner)?.id }
+        XCTAssertEqual(ids, ["1", "2", "3", "0", "4"])
     }
 
     func test_move_item_across_sections() {
@@ -577,5 +619,11 @@ final class ItemOperationsTests: XCTestCase {
         XCTAssertEqual(cv.ss.itemCount(inSection: 0), 0)
         XCTAssertEqual(cv.ss.itemCount(sectionIdentifier: "zxcv"), 0)
         XCTAssertNil(cv.ss.item(at: IndexPath(item: 0, section: 0)))
+    }
+
+    // MARK: - Helpers
+
+    private func bannerIDs(in section: SSCollectionViewModel.SectionInfo) -> [String] {
+        section.items.compactMap { ($0.state as? TestBanner)?.id }
     }
 }
