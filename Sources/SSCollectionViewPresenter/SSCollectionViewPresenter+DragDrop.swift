@@ -144,6 +144,8 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
         let group = DispatchGroup()
 
         struct LoadedResult: @unchecked Sendable {
+            /// Position of the item in the drop, used to keep drop order.
+            let order: Int
             let dragItem: UIDragItem
             let payload: Any
             let typeIdentifier: String?
@@ -151,7 +153,7 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
 
         let state = _ExternalDropLoadState<LoadedResult>()
 
-        for dropItem in dropItems {
+        for (order, dropItem) in dropItems.enumerated() {
             let dragItem = dropItem.dragItem
             let provider = dragItem.itemProvider
             let typeId = ids.first {
@@ -168,12 +170,15 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
                     }
                     guard let item else { return }
                     state.appendLoaded(
-                        .init(dragItem: dragItem,
+                        .init(order: order,
+                              dragItem: dragItem,
                               payload: item,
                               typeIdentifier: typeId)
                     )
                 }
-            } else if provider.canLoadObject(ofClass: NSString.self) {
+            } else if ids.isEmpty, provider.canLoadObject(ofClass: NSString.self) {
+                // Plain text is the default payload only when no accepted
+                // types are set; otherwise non-matching items are ignored.
                 group.enter()
                 provider.loadObject(ofClass: NSString.self) { object, error in
                     defer { group.leave() }
@@ -183,7 +188,8 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
                     }
                     guard let str = object as? String else { return }
                     state.appendLoaded(
-                        .init(dragItem: dragItem,
+                        .init(order: order,
+                              dragItem: dragItem,
                               payload: str,
                               typeIdentifier: "public.utf8-plain-text")
                     )
@@ -195,7 +201,9 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
 
         group.notify(queue: .main) { [weak self] in
             _assumeMainActorIsolation {
-                let (loaded, errors) = state.getResults()
+                let (unordered, errors) = state.getResults()
+                // Loads finish in any order; insert in drop order.
+                let loaded = unordered.sorted { $0.order < $1.order }
 
                 for (error, typeId) in errors {
                     if let typeId {
@@ -211,14 +219,16 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
                 let startItem = min(max(0, destination.item), count)
 
                 var cellInfos: [CellInfo] = []
-                var finalIndexPaths: [IndexPath] = []
+                var accepted: [(dragItem: UIDragItem, indexPath: IndexPath)] = []
 
-                for (offset, result) in loaded.enumerated() {
-                    let indexPath = IndexPath(item: startItem + offset,
+                // Rejected items take no slot, so each accepted item is told
+                // the index it is actually inserted at.
+                for result in loaded {
+                    let indexPath = IndexPath(item: startItem + cellInfos.count,
                                               section: destination.section)
                     if let item = externalDropHandler(result.payload, indexPath) {
                         cellInfos.append(item)
-                        finalIndexPaths.append(indexPath)
+                        accepted.append((result.dragItem, indexPath))
                     }
                 }
 
@@ -231,10 +241,8 @@ extension SSCollectionViewPresenter: UICollectionViewDropDelegate {
                     in: collectionView
                 )
 
-                for (i, result) in loaded.enumerated()
-                    where i < finalIndexPaths.count
-                {
-                    coordinator.drop(result.dragItem, toItemAt: finalIndexPaths[i])
+                for (dragItem, indexPath) in accepted {
+                    coordinator.drop(dragItem, toItemAt: indexPath)
                 }
             }
         }

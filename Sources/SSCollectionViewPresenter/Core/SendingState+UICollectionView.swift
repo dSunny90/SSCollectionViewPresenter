@@ -377,8 +377,10 @@ extension SendingState where Base: UICollectionView {
 
     /// Sets the UTType identifiers accepted for external drops.
     ///
-    /// Only drop sessions advertising a matching type are forwarded to
-    /// the handler registered with ``onExternalDrop(_:)``.
+    /// Only dropped items advertising a matching type are forwarded to
+    /// the handler registered with ``onExternalDrop(_:)``. When no types
+    /// are set, items that can load as plain text are forwarded as a
+    /// `String`.
     ///
     /// - Parameter typeIdentifiers: An array of UTType identifier strings
     ///   (e.g. `[UTType.plainText.identifier]`).
