@@ -178,14 +178,14 @@ final class AutoRollingTests: XCTestCase {
         drainMainQueue()
     }
 
-    private func windowObserverCount(in cv: UICollectionView) -> Int {
-        cv.subviews.filter { $0 is WindowObserverView }.count
+    private func observerViewCount(in cv: UICollectionView) -> Int {
+        cv.subviews.filter { $0 is CollectionViewObserverView }.count
     }
 
-    func test_setting_up_presenter_again_keeps_single_window_observer() {
+    func test_setting_up_presenter_again_keeps_single_observer_view() {
         // Given
         let cv = makeAttachedCarousel()
-        XCTAssertEqual(windowObserverCount(in: cv), 1)
+        XCTAssertEqual(observerViewCount(in: cv), 1)
 
         // When
         setUpPresenterAgain(on: cv)
@@ -193,7 +193,7 @@ final class AutoRollingTests: XCTestCase {
 
         // Then
         XCTAssertTrue(cv.presenter?.hasPendingAutoRollingTick ?? false)
-        XCTAssertEqual(windowObserverCount(in: cv), 1)
+        XCTAssertEqual(observerViewCount(in: cv), 1)
     }
 
     func test_window_changes_reach_replacement_presenter() {

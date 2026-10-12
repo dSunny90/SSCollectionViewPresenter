@@ -203,6 +203,21 @@ final class PagingScrollTests: XCTestCase {
         XCTAssertFalse(cv.presenter?.isProgrammaticScrollAnimating ?? true)
     }
 
+    func test_pulling_back_first_page_does_not_report_negative_page() {
+        // Given
+        let cv = makeCarousel()
+        var appearingPages: [Int] = []
+        cv.ss.onPageWillAppear { _, page in appearingPages.append(page) }
+
+        // When — pulled back by more than half a page
+        cv.contentOffset = CGPoint(x: -pageLength * 0.6, y: 0)
+        cv.presenter?.scrollViewDidScroll(cv)
+
+        // Then
+        XCTAssertEqual(cv.presenter?.currentPageIndex, 0)
+        XCTAssertEqual(appearingPages, [])
+    }
+
     func test_next_page_near_end_goes_to_last_page() {
         // Given
         let cv = makeCarousel()

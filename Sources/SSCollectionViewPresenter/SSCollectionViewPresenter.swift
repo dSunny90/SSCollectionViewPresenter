@@ -222,10 +222,10 @@ public final class SSCollectionViewPresenter: NSObject {
     /// Whether an auto-rolling tick is currently scheduled.
     internal private(set) var hasPendingAutoRollingTick: Bool = false
 
-    /// Hidden subview that reports when the collection view enters or
-    /// leaves a window. Installed the first time auto-rolling is turned on,
-    /// at most once per collection view.
-    private weak var windowObserverView: WindowObserverView?
+    /// Hidden subview that reports when the collection view is resized, or
+    /// enters or leaves a window. Installed for flow layouts and when
+    /// auto-rolling is turned on, at most once per collection view.
+    private weak var observerView: CollectionViewObserverView?
 
     // MARK: - Reorder
 
@@ -357,8 +357,32 @@ public final class SSCollectionViewPresenter: NSObject {
     /// setup moves back to it.
     private var pageIndexToRestore: Int?
 
-    /// True while the paging setup moves the offset back to a page. Scroll
-    /// callbacks caused by that move are not page changes and are ignored.
+    /// Page shown when the collection view was resized, kept until the new
+    /// sizes are laid out.
+    private var pageIndexBeforeResize: Int?
+
+    /// Adjusted content inset across the scroll direction at its last
+    /// change.
+    private var lastCrossAxisInset: CGFloat = 0
+
+    /// Set when the inset across the scroll direction changed. The items are
+    /// laid out again after the current layout pass.
+    private var needsRelayoutForInset: Bool = false
+
+    /// Safe area at the last adjusted content inset change.
+    private var lastSafeAreaInsets: UIEdgeInsets = .zero
+
+    /// Set when the safe area changed during a scroll. The page is aligned
+    /// once the scroll ends.
+    private var needsPageAlignment: Bool = false
+
+    /// Set while a page move is on its way and `pageDidAppear` has not been
+    /// reported yet. A resize or a data change can stop the move for good.
+    internal var isPageAppearancePending: Bool = false
+
+    /// True while the offset moves back to a page after a data change, a
+    /// resize or a safe area change. Scroll callbacks caused by that move
+    /// are not page changes and are ignored.
     internal private(set) var isRestoringPage: Bool = false
 
     // MARK: - Initialization
@@ -387,6 +411,9 @@ public final class SSCollectionViewPresenter: NSObject {
         collectionView.registerDefaultReusableViews(
             ofKind: UICollectionView.elementKindSectionFooter
         )
+        if case .flow = layoutKind {
+            installObserverViewIfNeeded()
+        }
     }
 
     // MARK: - ViewModel Replacement
@@ -425,9 +452,7 @@ public final class SSCollectionViewPresenter: NSObject {
             pageWillAppearBlock?(collectionView, currentPageIndex)
         }
         self.viewModel = viewModel
-        if isPagingEnabled {
-            pageDidAppearBlock?(collectionView, currentPageIndex)
-        }
+        reportPageDidAppear()
     }
 
     /// Swaps items and sections that have the same identifier as shown
@@ -513,6 +538,7 @@ public final class SSCollectionViewPresenter: NSObject {
             isRestoringPage = true
             collectionView.setContentOffset(toPage: page, itemCount: itemCount)
             isRestoringPage = false
+            finishStoppedPageMove()
         }
         if isInfinitePage {
             collectionView.remapContentOffsetIfNeeded()
@@ -927,7 +953,7 @@ public final class SSCollectionViewPresenter: NSObject {
     internal func scheduleAutoRolling() {
         cancelAutoRolling()
         guard isAutoRolling else { return }
-        installWindowObserverIfNeeded()
+        installObserverViewIfNeeded()
         guard autoRollingAvailability != .unavailable else { return }
 
         hasPendingAutoRollingTick = true
@@ -1000,38 +1026,172 @@ public final class SSCollectionViewPresenter: NSObject {
         return nil
     }
 
-    /// Adds the hidden window observer to the collection view.
+    /// Adds the hidden observer view to the collection view.
     ///
     /// There is at most one observer per collection view: a presenter set up
     /// again on the same collection view (`setupPresenter`) reuses the one
     /// already there. The observer reports to whichever presenter the
     /// collection view currently has, so it never needs rebinding.
-    private func installWindowObserverIfNeeded() {
-        guard windowObserverView == nil, let collectionView else { return }
+    private func installObserverViewIfNeeded() {
+        guard observerView == nil, let collectionView else { return }
 
         if let existing = collectionView.subviews.lazy
-            .compactMap({ $0 as? WindowObserverView })
+            .compactMap({ $0 as? CollectionViewObserverView })
             .first
         {
-            windowObserverView = existing
+            observerView = existing
             return
         }
 
-        let observer = WindowObserverView()
-        windowObserverView = observer
+        let observer = CollectionViewObserverView(
+            frame: CGRect(origin: .zero, size: collectionView.bounds.size)
+        )
+        observerView = observer
         collectionView.addSubview(observer)
         // Turn reporting on only after adding: `addSubview` calls
         // `didMoveToWindow()` synchronously, which would otherwise re-enter
         // `scheduleAutoRolling()` while it is still running.
-        observer.isReportingWindowChanges = true
+        observer.isReporting = true
     }
 
-    /// Called by the window observer when the collection view enters or
+    /// Called by the observer view when the collection view enters or
     /// leaves a window.
     internal func collectionViewDidMoveToWindow(_ window: UIWindow?) {
         if window == nil {
             cancelAutoRolling()
         } else {
+            scheduleAutoRolling()
+        }
+    }
+
+    // MARK: - Resize
+
+    /// Called by the observer view when the collection view's size changes,
+    /// such as on rotation or when a foldable device opens.
+    ///
+    /// A flow layout does not ask for item sizes again on its own, so cells
+    /// sized from the collection view would keep their old size. A vertical
+    /// list without paging skips height-only changes: they are frequent
+    /// (keyboard, sheets) and rarely affect its items.
+    ///
+    /// UIKit adjusts the offset right after this call, so the current page is
+    /// remembered here and restored by ``collectionViewDidLayout()``.
+    internal func collectionViewDidResize(from oldSize: CGSize, to newSize: CGSize) {
+        guard let collectionView,
+              let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout,
+              oldSize.width != newSize.width
+                || flowLayout.scrollDirection == .horizontal
+                || isPagingEnabled
+                || collectionView.isPagingEnabled
+        else { return }
+
+        flowLayout.invalidateLayout()
+
+        // Before the first paging setup there is no page to keep.
+        if isPagingEnabled, lastPagingItemCount > 0, pageIndexBeforeResize == nil {
+            pageIndexBeforeResize = currentPageIndex
+            isRestoringPage = true
+        }
+    }
+
+    /// Called by the observer view after the collection view has laid out
+    /// its items.
+    internal func collectionViewDidLayout() {
+        if needsRelayoutForInset {
+            needsRelayoutForInset = false
+            collectionView?.collectionViewLayout.invalidateLayout()
+        }
+        restorePageAfterResizeIfNeeded()
+    }
+
+    /// Lays out the items again when the inset across the scroll direction
+    /// changes.
+    ///
+    /// When a vertical list gets narrower, its old content is wider than the
+    /// new bounds for a moment. UIKit then counts the side safe area as an
+    /// inset and lays out the items in the space left. It drops the inset
+    /// afterwards, but a flow layout keeps the items where they are.
+    private func setNeedsRelayoutIfCrossAxisInsetChanged() {
+        guard let collectionView,
+              let flowLayout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout
+        else { return }
+        let inset = collectionView.adjustedContentInset
+        let crossAxisInset = flowLayout.scrollDirection == .vertical
+            ? inset.left + inset.right
+            : inset.top + inset.bottom
+        guard crossAxisInset != lastCrossAxisInset else { return }
+        lastCrossAxisInset = crossAxisInset
+        // Invalidating during a layout pass does not move visible cells.
+        needsRelayoutForInset = true
+        observerView?.setNeedsLayout()
+    }
+
+    /// Moves back to the page shown before a resize.
+    ///
+    /// Auto-rolling starts its interval over, so while the size keeps
+    /// changing (dragging a Split View divider) no page move begins only to
+    /// be stopped by the next change.
+    private func restorePageAfterResizeIfNeeded() {
+        guard let page = pageIndexBeforeResize else { return }
+        pageIndexBeforeResize = nil
+        restorePage(page)
+        if isAutoRolling {
+            scheduleAutoRolling()
+        }
+        finishStoppedPageMove()
+    }
+
+    /// Keeps the current page in place when the safe area changes.
+    ///
+    /// UIKit moves the offset by the change in the adjusted content inset,
+    /// even if the size stays the same: turning a device from one landscape
+    /// side to the other, or hiding a navigation bar. Page positions do not
+    /// depend on the safe area, so the page would stay off by that amount.
+    ///
+    /// Other inset changes, such as a refresh control, are left alone.
+    internal func adjustedContentInsetDidChange() {
+        setNeedsRelayoutIfCrossAxisInsetChanged()
+
+        guard let collectionView,
+              collectionView.safeAreaInsets != lastSafeAreaInsets
+        else { return }
+        lastSafeAreaInsets = collectionView.safeAreaInsets
+
+        guard isPagingEnabled, lastPagingItemCount > 0,
+              collectionView.collectionViewLayout is UICollectionViewFlowLayout,
+              // A resize in progress restores the page itself.
+              pageIndexBeforeResize == nil
+        else { return }
+
+        if collectionView.isDragging || collectionView.isDecelerating || isProgrammaticScrollAnimating {
+            needsPageAlignment = true
+        } else {
+            restorePage(currentPageIndex)
+        }
+    }
+
+    /// Called when a scroll ends. Aligns the page if the safe area changed
+    /// during the scroll.
+    internal func alignPageIfNeeded() {
+        guard needsPageAlignment else { return }
+        restorePage(currentPageIndex)
+    }
+
+    /// Moves to the given page without reporting a page change.
+    private func restorePage(_ page: Int) {
+        needsPageAlignment = false
+        isRestoringPage = true
+        let itemCount = viewModel?.sections.first?.items.count ?? 0
+        if let collectionView, itemCount > 0 {
+            currentPageIndex = min(page, itemCount - 1)
+            pendingPageOffset = 0
+            collectionView.setContentOffset(toPage: currentPageIndex, itemCount: itemCount)
+        }
+        isRestoringPage = false
+
+        // The move may have stopped an animation that was going to schedule
+        // the next tick when it ended.
+        if isAutoRolling, !hasPendingAutoRollingTick {
             scheduleAutoRolling()
         }
     }
@@ -1111,6 +1271,7 @@ public final class SSCollectionViewPresenter: NSObject {
         isProgrammaticScrollAnimating = true
         collectionView.scrollPages(by: 1, animated: animated)
         if !isProgrammaticScrollAnimating {
+            isPageAppearancePending = false
             scheduleAutoRolling()
         }
     }
@@ -1133,8 +1294,25 @@ public final class SSCollectionViewPresenter: NSObject {
         isProgrammaticScrollAnimating = true
         collectionView.scrollPages(by: -1, animated: animated)
         if !isProgrammaticScrollAnimating {
+            isPageAppearancePending = false
             scheduleAutoRolling()
         }
+    }
+
+    /// Reports that the current page has appeared.
+    internal func reportPageDidAppear() {
+        isPageAppearancePending = false
+        guard isPagingEnabled, let collectionView else { return }
+        pageDidAppearBlock?(collectionView, currentPageIndex)
+    }
+
+    /// Reports the current page if its move was stopped before it could be
+    /// reported. A drag or deceleration still going on reports it at its end.
+    private func finishStoppedPageMove() {
+        guard isPageAppearancePending, let collectionView,
+              !collectionView.isDragging, !collectionView.isDecelerating
+        else { return }
+        reportPageDidAppear()
     }
 
     /// Marks the programmatic scroll animation as complete.
@@ -1143,36 +1321,55 @@ public final class SSCollectionViewPresenter: NSObject {
     }
 }
 
-// MARK: - WindowObserverView
+// MARK: - CollectionViewObserverView
 
-/// A hidden, zero-sized view that reports window changes of its superview.
+/// A hidden view that reports size and window changes of the collection view
+/// it is added to.
 ///
-/// `SSCollectionViewPresenter` is not a view, so it cannot override
-/// `didMoveToWindow()`. It adds this view to the collection view instead to
-/// stop auto-rolling when the collection view leaves the screen and to
-/// restart it when it returns.
+/// `SSCollectionViewPresenter` is not a view, so it cannot override view
+/// callbacks such as `didMoveToWindow()`. It adds this view to the collection
+/// view instead. The view always has the collection view's size.
 ///
-/// Window changes go to the collection view's current `presenter`, looked up
-/// at the time of the change, so one observer serves every presenter that
-/// is set up on the collection view.
-internal final class WindowObserverView: UIView {
+/// Changes go to the collection view's current `presenter`, looked up at the
+/// time of the change, so one observer serves every presenter that is set up
+/// on the collection view.
+internal final class CollectionViewObserverView: UIView {
     /// Off until the view has been added, so the initial `addSubview`
     /// does not report.
-    var isReportingWindowChanges: Bool = false
+    var isReporting: Bool = false
+
+    private var presenter: SSCollectionViewPresenter? {
+        isReporting ? (superview as? UICollectionView)?.presenter : nil
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isHidden = true
         isUserInteractionEnabled = false
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// Set by autoresizing as soon as the collection view's size changes,
+    /// before UIKit adjusts the content offset.
+    override var frame: CGRect {
+        didSet {
+            guard frame.size != oldValue.size else { return }
+            presenter?.collectionViewDidResize(from: oldValue.size, to: frame.size)
+        }
+    }
+
+    /// Runs after the collection view has laid out its items for the new size.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        presenter?.collectionViewDidLayout()
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard isReportingWindowChanges else { return }
-        (superview as? UICollectionView)?.presenter?.collectionViewDidMoveToWindow(window)
+        presenter?.collectionViewDidMoveToWindow(window)
     }
 }

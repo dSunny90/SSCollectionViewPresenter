@@ -875,6 +875,6 @@ https://github.com/dSunny90/SSCollectionViewPresenter
 ### Using Package.swift:
 ```swift
 dependencies: [
-    .package(url: "https://github.com/dSunny90/SSCollectionViewPresenter", from: "1.0.0")
+    .package(url: "https://github.com/dSunny90/SSCollectionViewPresenter", from: "1.1.0")
 ]
 ```

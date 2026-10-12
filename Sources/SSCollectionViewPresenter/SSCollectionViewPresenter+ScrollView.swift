@@ -17,11 +17,13 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
 
         if isPagingEnabled, !isRestoringPage {
             guard let section = viewModel?.sections.first, section.items.count > 0 else { return }
-            let pageIndex = Int(round(collectionView.currentPage))
+            // The offset is negative while the first page is pulled back.
+            let pageIndex = max(0, Int(round(collectionView.currentPage)))
             let adjustedIndex = pageIndex % section.items.count
             if currentPageIndex != adjustedIndex {
                 pageDidDisappearBlock?(collectionView, currentPageIndex)
                 currentPageIndex = adjustedIndex
+                if isProgrammaticScrollAnimating { isPageAppearancePending = true }
                 pageWillAppearBlock?(collectionView, currentPageIndex)
             }
         }
@@ -46,6 +48,7 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
         pendingPageOffset = 0
 
         if isPagingEnabled {
+            isPageAppearancePending = true
             pageWillDisappearBlock?(collectionView, currentPageIndex)
         }
     }
@@ -81,14 +84,14 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
             scheduleAutoRolling()
         }
 
+        alignPageIfNeeded()
+
         // After scrolling fully stops, remap offset for infinite scroll once
         if isInfinitePage {
             collectionView.remapContentOffsetIfNeeded()
         }
 
-        if isPagingEnabled {
-            pageDidAppearBlock?(collectionView, currentPageIndex)
-        }
+        reportPageDidAppear()
     }
 
     public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
@@ -112,6 +115,8 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
             if isProgrammaticScrollAnimating { return }
         }
 
+        alignPageIfNeeded()
+
         // After programmatic animation ends, remap offset for infinite scroll once
         if isInfinitePage {
             collectionView.remapContentOffsetIfNeeded()
@@ -122,9 +127,7 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
             scheduleAutoRolling()
         }
 
-        if isPagingEnabled {
-            pageDidAppearBlock?(collectionView, currentPageIndex)
-        }
+        reportPageDidAppear()
     }
 
     public func viewForZooming(in scrollView: UIScrollView) -> UIView? {
@@ -149,5 +152,6 @@ extension SSCollectionViewPresenter: UIScrollViewDelegate {
 
     public func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
         scrollViewDelegateProxy?.scrollViewDidChangeAdjustedContentInset?(scrollView)
+        adjustedContentInsetDidChange()
     }
 }
