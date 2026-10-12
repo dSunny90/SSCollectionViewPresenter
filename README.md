@@ -835,14 +835,12 @@ For more advanced layouts, use `.compositional` with `SSCompositionalLayoutSecti
 let sections = [
     SSCompositionalLayoutSection(
         direction: .horizontal,
-        columns: 1,
-        height: 200,
+        itemSize: .uniform(columns: 1, height: 200),
         scrolling: .paging
     ),
     SSCompositionalLayoutSection(
         direction: .vertical,
-        columns: 2,
-        height: 150
+        itemSize: .uniform(columns: 2, height: 150)
     )
 ]
 
@@ -855,9 +853,7 @@ collectionView.ss.setupPresenter(layoutKind: .compositional(config))
 | Parameter | Type | Description |
 |---|---|---|
 | `direction` | `UICollectionView.ScrollDirection` | `.horizontal` or `.vertical` |
-| `columns` | `Int` | Number of columns (default: `1`) |
-| `itemWidth` | `CGFloat?` | Fixed item width; if `nil`, auto-calculated from columns |
-| `height` | `CGFloat` | Item height |
+| `itemSize` | `ItemSizeMode` | `.uniform(columns:width:height:)` gives every item the same size; `width` is calculated from `columns` when omitted. `.dynamic` (default) uses each cell's own size |
 | `scrolling` | `ScrollingBehavior?` | Orthogonal scrolling behavior (`none`, `continuous`, `paging`, etc.) |
 
 ---

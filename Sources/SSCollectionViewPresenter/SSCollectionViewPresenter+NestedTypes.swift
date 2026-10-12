@@ -65,7 +65,12 @@ extension SSCollectionViewPresenter {
         static let defaultItemLength: CGFloat = 50
 
         /// Section configurations for each section in the collection view.
-        var sections: [SSCompositionalLayoutSection]
+        public var sections: [SSCompositionalLayoutSection]
+
+        /// - Parameter sections: One configuration per section, in order.
+        public init(sections: [SSCompositionalLayoutSection]) {
+            self.sections = sections
+        }
 
         /// Creates a `UICollectionViewCompositionalLayout`
         /// from the configuration.
@@ -96,7 +101,8 @@ extension SSCollectionViewPresenter {
                         config: config,
                         columns: columns,
                         fixedWidth: fixedWidth,
-                        height: height
+                        height: height,
+                        itemSpacing: config.itemSpacing ?? sectionInfo.minimumInteritemSpacing ?? 0
                     )
 
                 case .dynamic:
@@ -176,7 +182,8 @@ extension SSCollectionViewPresenter {
             config: SSCompositionalLayoutSection,
             columns: Int,
             fixedWidth: CGFloat?,
-            height: CGFloat?
+            height: CGFloat?,
+            itemSpacing: CGFloat
         ) -> NSCollectionLayoutGroup {
             // Item width
             let width: NSCollectionLayoutDimension
@@ -214,12 +221,22 @@ extension SSCollectionViewPresenter {
                 groupHeight = .estimated(Self.defaultItemLength)
             }
 
+            // `count:` below divides the group evenly, so a fixed item width
+            // needs a group that is exactly as wide as its items.
+            let groupWidth: NSCollectionLayoutDimension
+            if let fixedWidth = fixedWidth {
+                groupWidth = .absolute(fixedWidth * CGFloat(columns) + itemSpacing * CGFloat(columns - 1))
+            } else {
+                groupWidth = .fractionalWidth(1.0)
+            }
+
             let groupSize = NSCollectionLayoutSize(
-                widthDimension: .fractionalWidth(1.0),
+                widthDimension: groupWidth,
                 heightDimension: groupHeight
             )
 
-            if config.direction == .horizontal {
+            // Columns are laid out side by side in both directions.
+            if config.direction == .horizontal || columns > 1 {
                 return .horizontal(layoutSize: groupSize,
                                    subitem: item,
                                    count: columns)

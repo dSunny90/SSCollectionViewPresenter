@@ -298,6 +298,13 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
         }
     }
 
+    /// Splits `length` evenly, rounded down to 1/1000 pt. Without rounding,
+    /// floating-point error can make the items add up to more than the row,
+    /// which moves the last one to the next row.
+    private func gridItemLength(_ length: CGFloat, columns: Int) -> CGFloat {
+        floor(length / CGFloat(columns) * 1000) / 1000
+    }
+
     private func gridItemSize(
         _ collectionView: UICollectionView,
         layout collectionViewLayout: UICollectionViewLayout,
@@ -314,7 +321,7 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
 
             if scrollDirection == .horizontal {
                 let margins = inset.top + inset.bottom + spacing * (CGFloat(gridColumns) - 1)
-                let itemHeight = (collectionView.bounds.size.height - margins) / CGFloat(gridColumns)
+                let itemHeight = gridItemLength(collectionView.bounds.size.height - margins, columns: gridColumns)
                 let itemWidth = cellInfo.size(
                     constrainedTo: CGSize(
                         width: collectionView.bounds.size.width,
@@ -324,7 +331,7 @@ extension SSCollectionViewPresenter: UICollectionViewDelegateFlowLayout {
                 return CGSize(width: itemWidth, height: itemHeight)
             } else {
                 let margins = inset.left + inset.right + spacing * (CGFloat(gridColumns) - 1)
-                let itemWidth = (collectionView.bounds.size.width - margins) / CGFloat(gridColumns)
+                let itemWidth = gridItemLength(collectionView.bounds.size.width - margins, columns: gridColumns)
                 let itemHeight = cellInfo.size(
                     constrainedTo: CGSize(
                         width: itemWidth,

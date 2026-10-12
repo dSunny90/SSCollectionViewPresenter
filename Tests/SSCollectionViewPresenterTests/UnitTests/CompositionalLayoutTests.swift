@@ -146,6 +146,86 @@ final class CompositionalLayoutTests: XCTestCase {
     // MARK: - Multi-Section with Different Configs
 
     @available(iOS 13.0, *)
+    func test_vertical_columns_share_a_row() {
+        // Given
+        let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [
+            SSCompositionalLayoutSection(
+                direction: .vertical,
+                itemSize: .uniform(columns: 3, height: 90)
+            )
+        ])
+        let cv = makeCollectionView(layoutKind: .compositional(config))
+        _ = cv.ss.buildViewModel { builder in
+            builder.section {
+                builder.cells(makeSampleBanners(4), cellType: TestBannerCell.self)
+            }
+        }
+        cv.reloadData()
+
+        // When
+        attachToWindow(cv)
+        let frames = sortedCellAttributes(cv).map(\.frame)
+
+        // Then
+        XCTAssertEqual(frames, [
+            CGRect(x: 0, y: 0, width: 125, height: 90),
+            CGRect(x: 125, y: 0, width: 125, height: 90),
+            CGRect(x: 250, y: 0, width: 125, height: 90),
+            CGRect(x: 0, y: 90, width: 125, height: 90)
+        ])
+    }
+
+    @available(iOS 13.0, *)
+    func test_fixed_width_is_kept_with_columns() {
+        for direction in [UICollectionView.ScrollDirection.vertical, .horizontal] {
+            for usesSectionInfo in [false, true] {
+                // Given — spacing from the layout section or from the section info
+                let cv = makeCompositionalCollectionView(
+                    sections: [SSCompositionalLayoutSection(
+                        direction: direction,
+                        itemSize: .uniform(columns: 2, width: 100, height: 90),
+                        itemSpacing: usesSectionInfo ? nil : 10
+                    )]
+                ) { builder in
+                    builder.section {
+                        if usesSectionInfo { builder.minimumInteritemSpacing(10) }
+                        builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self)
+                    }
+                }
+
+                // When
+                let frames = sortedCellAttributes(cv).map(\.frame)
+
+                // Then
+                XCTAssertEqual(frames, [
+                    CGRect(x: 0, y: 0, width: 100, height: 90),
+                    CGRect(x: 110, y: 0, width: 100, height: 90),
+                    CGRect(x: 0, y: 90, width: 100, height: 90)
+                ], "direction \(direction.rawValue), section info \(usesSectionInfo)")
+            }
+        }
+    }
+
+    @available(iOS 13.0, *)
+    func test_fixed_width_items_are_adjacent_when_scrolling_sideways() {
+        // Given / When
+        let cv = makeCompositionalCollectionView(
+            sections: [SSCompositionalLayoutSection(
+                direction: .horizontal,
+                itemSize: .uniform(width: 100, height: 90),
+                scrolling: .continuous,
+                lineSpacing: 10
+            )]
+        ) { builder in
+            builder.section { builder.cells(makeSampleBanners(3), cellType: TestBannerCell.self) }
+        }
+
+        // Then
+        XCTAssertEqual(sortedCellAttributes(cv).map(\.frame.minX), [0, 110, 220])
+        XCTAssertEqual(sortedCellAttributes(cv).map(\.frame.width), [100, 100, 100])
+    }
+
+    @available(iOS 13.0, *)
     func test_multi_section_layout_sections_stacked_vertically() {
         // Given — Section 0: 1-col vertical h=80, Section 1: 2-col horizontal h=120
         let config = SSCollectionViewPresenter.CompositionalLayoutConfig(sections: [

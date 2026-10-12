@@ -282,6 +282,32 @@ final class FlowLayoutTests: XCTestCase {
         XCTAssertGreaterThan(attrs[3].frame.minY, first.frame.minY, "4th item wraps to the second row")
     }
 
+    func test_grid_keeps_column_count_at_any_width() {
+        // Given — widths such as 382 used to push the third item to the next row
+        for columns in [3, 6, 7] {
+            for width in stride(from: CGFloat(370), through: 510, by: 1) {
+                let cv = makeGridCollectionView(
+                    frame: CGRect(x: 0, y: 0, width: width, height: 500),
+                    direction: .vertical,
+                    gridColumns: columns,
+                    interitemSpacing: 10,
+                    itemCount: columns + 1
+                )
+
+                // When
+                cv.layoutIfNeeded()
+                let attrs = sortedCellAttributes(cv)
+
+                // Then
+                XCTAssertEqual(
+                    attrs.filter { $0.frame.minY == attrs.first?.frame.minY }.count,
+                    columns,
+                    "\(columns) columns, width \(width)"
+                )
+            }
+        }
+    }
+
     func test_grid_horizontal_columns_split_height() throws {
         // Given — 667pt tall: (667 - top 10 - bottom 20 - 2 * spacing 5) / 3 = 209
         let cv = makeGridCollectionView(
