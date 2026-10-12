@@ -63,7 +63,7 @@ extension SSCollectionViewPresenter: UICollectionViewDataSource {
         }
 
         let cell = collectionView.dequeueReusableCell(
-            withReuseIdentifier: String(describing: item.binderType),
+            withReuseIdentifier: collectionView.reuseIdentifier(forCell: item.binderType),
             for: indexPath
         )
 
@@ -106,7 +106,7 @@ extension SSCollectionViewPresenter: UICollectionViewDataSource {
 
         let view = collectionView.dequeueReusableSupplementaryView(
             ofKind: kind,
-            withReuseIdentifier: String(describing: item.binderType),
+            withReuseIdentifier: collectionView.reuseIdentifier(forSupplementaryView: item.binderType, ofKind: kind),
             for: indexPath
         )
 

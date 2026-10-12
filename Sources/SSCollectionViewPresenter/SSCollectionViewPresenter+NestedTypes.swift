@@ -595,8 +595,8 @@ extension SSCollectionViewPresenter {
         /// when the data source mode is ``DataSourceMode/diffable``.
         ///
         /// ## Cell Provider Behavior
-        /// 1. Uses `CellInfo.binderType` name as the reuse identifier
-        ///    to dequeue the cell.
+        /// 1. Dequeues the cell with the reuse identifier registered for
+        ///    `CellInfo.binderType`.
         /// 2. Calls `CellInfo.apply(to:)` to bind data to the cell.
         /// 3. Attaches `actionHandler` if the cell conforms to
         ///    `EventForwardingProvider`.
@@ -628,7 +628,7 @@ extension SSCollectionViewPresenter {
                     }
                 }
 
-                let id = String(describing: item.binderType)
+                let id = cv.reuseIdentifier(forCell: item.binderType)
                 let cell = cv.dequeueReusableCell(withReuseIdentifier: id, for: indexPath)
                 item.apply(to: cell)
 
@@ -668,7 +668,7 @@ extension SSCollectionViewPresenter {
 
                 guard let item = item else { return cv.dequeueDefaultSupplementaryView(ofKind: kind, for: indexPath)}
 
-                let id = String(describing: item.binderType)
+                let id = cv.reuseIdentifier(forSupplementaryView: item.binderType, ofKind: kind)
                 let view = cv.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: id, for: indexPath)
                 self.configure(view, with: item, section: indexPath.section)
 

@@ -12,6 +12,7 @@ extension UICollectionView {
         nonisolated(unsafe) static var registeredCellIdentifiers: UInt8 = 0
         nonisolated(unsafe) static var registeredHeaderIdentifiers: UInt8 = 0
         nonisolated(unsafe) static var registeredFooterIdentifiers: UInt8 = 0
+        nonisolated(unsafe) static var resolvedReuseIdentifiers: UInt8 = 0
         nonisolated(unsafe) static var presenter: UInt8 = 0
     }
 
@@ -56,6 +57,23 @@ extension UICollectionView {
             objc_setAssociatedObject(self, &AssociatedKeys.registeredFooterIdentifiers, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         }
     }
+
+    /// Reuse identifiers to dequeue with, by kind and registered name.
+    ///
+    /// Usually the name itself. It differs when the nib has its own reuse
+    /// identifier, or when that identifier is already in use and the default
+    /// empty view is shown instead.
+    private var resolvedReuseIdentifiers: [String: [String: String]] {
+        get {
+            objc_getAssociatedObject(self, &AssociatedKeys.resolvedReuseIdentifiers) as? [String: [String: String]] ?? [:]
+        }
+        set {
+            objc_setAssociatedObject(self, &AssociatedKeys.resolvedReuseIdentifiers, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+
+    /// Reuse identifiers found in nibs, so each nib is read once per launch.
+    private static var nibReuseIdentifiers: [String: String?] = [:]
 
     internal var presenter: SSCollectionViewPresenter? {
         get {
@@ -224,9 +242,14 @@ extension UICollectionView {
         registeredHeaderIdentifiers.insert(identifier)
         if isNibFileExists(identifier, bundle: bundle) {
             let nib = UINib(nibName: identifier, bundle: bundle)
-            register(nib, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: identifier)
+            let nibIdentifier = reuseIdentifier(in: nib, named: identifier, bundle: bundle)
+            guard let reuseIdentifier = resolveReuseIdentifier(nibIdentifier ?? identifier, for: identifier, kind: UICollectionView.elementKindSectionHeader)
+            else { return }
+            register(nib, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: reuseIdentifier)
         } else {
-            register(headerType, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: identifier)
+            guard let reuseIdentifier = resolveReuseIdentifier(identifier, for: identifier, kind: UICollectionView.elementKindSectionHeader)
+            else { return }
+            register(headerType, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: reuseIdentifier)
         }
     }
 
@@ -245,9 +268,14 @@ extension UICollectionView {
         registeredFooterIdentifiers.insert(identifier)
         if isNibFileExists(identifier, bundle: bundle) {
             let nib = UINib(nibName: identifier, bundle: bundle)
-            register(nib, forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: identifier)
+            let nibIdentifier = reuseIdentifier(in: nib, named: identifier, bundle: bundle)
+            guard let reuseIdentifier = resolveReuseIdentifier(nibIdentifier ?? identifier, for: identifier, kind: UICollectionView.elementKindSectionFooter)
+            else { return }
+            register(nib, forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: reuseIdentifier)
         } else {
-            register(footerType, forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: identifier)
+            guard let reuseIdentifier = resolveReuseIdentifier(identifier, for: identifier, kind: UICollectionView.elementKindSectionFooter)
+            else { return }
+            register(footerType, forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: reuseIdentifier)
         }
     }
 
@@ -266,10 +294,66 @@ extension UICollectionView {
         registeredCellIdentifiers.insert(identifier)
         if isNibFileExists(identifier, bundle: bundle) {
             let nib = UINib(nibName: identifier, bundle: bundle)
-            register(nib, forCellWithReuseIdentifier: identifier)
+            let nibIdentifier = reuseIdentifier(in: nib, named: identifier, bundle: bundle)
+            guard let reuseIdentifier = resolveReuseIdentifier(nibIdentifier ?? identifier, for: identifier, kind: Self.cellKind)
+            else { return }
+            register(nib, forCellWithReuseIdentifier: reuseIdentifier)
         } else {
-            register(cellType, forCellWithReuseIdentifier: identifier)
+            guard let reuseIdentifier = resolveReuseIdentifier(identifier, for: identifier, kind: Self.cellKind)
+            else { return }
+            register(cellType, forCellWithReuseIdentifier: reuseIdentifier)
         }
+    }
+
+    /// Kind used for cells in ``resolvedReuseIdentifiers``.
+    private static let cellKind = "cell"
+
+    /// The identifier to dequeue a cell of the given type with.
+    internal func reuseIdentifier(forCell type: Any.Type) -> String {
+        let name = String(describing: type)
+        return resolvedReuseIdentifiers[Self.cellKind]?[name] ?? name
+    }
+
+    /// The identifier to dequeue a header or footer of the given type with.
+    internal func reuseIdentifier(forSupplementaryView type: Any.Type, ofKind kind: String) -> String {
+        let name = String(describing: type)
+        return resolvedReuseIdentifiers[kind]?[name] ?? name
+    }
+
+    /// Decides the reuse identifier for the view registered under `name`, and
+    /// stores it for dequeuing.
+    ///
+    /// Two views cannot share an identifier, and a nib that has one can only
+    /// be registered under it. If it is already in use, debug builds stop here,
+    /// and release builds dequeue the default empty view for `name`.
+    ///
+    /// - Returns: The identifier to register under, or `nil` if it is already in use.
+    private func resolveReuseIdentifier(_ identifier: String, for name: String, kind: String) -> String? {
+        if let owner = resolvedReuseIdentifiers[kind]?.first(where: { $0.value == identifier && $0.key != name })?.key {
+            assertionFailure("⚠️ [SSCollectionViewPresenter] The reuse identifier \"\(identifier)\" of \(name) is already used by \(owner). Clear or change the identifier in the nib.")
+            resolvedReuseIdentifiers[kind]?[name] = kind == Self.cellKind
+                ? String(describing: UICollectionViewCell.self)
+                : String(describing: UICollectionReusableView.self)
+            return nil
+        }
+        resolvedReuseIdentifiers[kind, default: [:]][name] = identifier
+        return identifier
+    }
+
+    /// The reuse identifier set in the nib, or `nil` if there is none.
+    ///
+    /// UIKit throws an exception on dequeue when it differs from the
+    /// identifier the nib was registered under. It can only be read from an
+    /// instance of the view.
+    private func reuseIdentifier(in nib: UINib, named name: String, bundle: Bundle?) -> String? {
+        let key = (bundle ?? .main).bundlePath + "/" + name
+        if let cached = Self.nibReuseIdentifiers[key] { return cached }
+
+        let view = nib.instantiate(withOwner: nil, options: nil)
+            .lazy.compactMap { $0 as? UICollectionReusableView }.first
+        let identifier = view?.reuseIdentifier.flatMap { $0.isEmpty ? nil : $0 }
+        Self.nibReuseIdentifiers[key] = .some(identifier)
+        return identifier
     }
 
     public func dequeueDefaultCell(for indexPath: IndexPath) -> UICollectionViewCell {
